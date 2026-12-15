@@ -32,6 +32,12 @@ export const env = {
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean);
   },
+  /** Gateway that ships with the deployment (e.g. http://env-gateway:8787); given to the owner account on setup. */
+  get defaultGateway() {
+    const url = process.env.RELAYDOCK_DEFAULT_GATEWAY_URL;
+    const secret = process.env.RELAYDOCK_DEFAULT_GATEWAY_SECRET;
+    return url && secret ? { url, secret } : undefined;
+  },
   get githubClientId() {
     return process.env.GITHUB_CLIENT_ID || undefined;
   },

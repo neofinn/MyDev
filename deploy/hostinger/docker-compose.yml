@@ -46,6 +46,9 @@ services:
       RELAYDOCK_ALLOW_SIGNUP: ${RELAYDOCK_ALLOW_SIGNUP:-false}
       # The gateway is reached at http://env-gateway:8787 on the private backend network.
       RELAYDOCK_TRUSTED_HOSTS: env-gateway
+      # Registered for the owner account on first sign-up, so nothing needs pasting.
+      RELAYDOCK_DEFAULT_GATEWAY_URL: http://env-gateway:8787
+      RELAYDOCK_DEFAULT_GATEWAY_SECRET: ${RD_GATEWAY_SECRET}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     ports:

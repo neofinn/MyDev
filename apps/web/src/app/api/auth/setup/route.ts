@@ -6,6 +6,7 @@ import { audit, createSession } from "@/lib/server/auth";
 import { env } from "@/lib/server/env";
 import { ApiError, assertSameOrigin, body, route } from "@/lib/server/http";
 import { hashPassword } from "@/lib/server/password";
+import { putSecret } from "@/lib/server/secrets";
 
 const Body = z.object({ email: z.string().email().max(320), password: z.string().min(10).max(200) });
 
@@ -23,5 +24,12 @@ export const POST = route(async (req: Request) => {
   if (!user) throw new ApiError(409, "An account with this email exists");
   await createSession(user.id, req.headers.get("user-agent"));
   await audit(user.id, "auth.signup");
+  // The deployment's own gateway (same VPS) is ready to use for the owner without pasting its secret.
+  const gw = env.defaultGateway;
+  if (user.isOwner && gw) {
+    const secretId = await putSecret(user.id, "gateway_secret", gw.secret);
+    const [row] = await db.insert(schema.gateways).values({ userId: user.id, label: "This VPS", url: gw.url, secretId }).returning({ id: schema.gateways.id });
+    await audit(user.id, "gateway.create", row!.id, { url: gw.url, source: "deployment" });
+  }
   return NextResponse.json({ ok: true });
 });
