@@ -1,17 +1,21 @@
 # RelayDock on a Hostinger VPS: every service in its own container.
 #
-#   caddy        :80/:443  HTTPS (Let's Encrypt) -> web            (only public entry point)
-#   web          Next.js PWA + API gateway                           (internal only)
+#   caddy        :80/:443  HTTPS (Let's Encrypt) -> web            (only public entry point; profile "bundled-proxy")
+#   web          Next.js PWA + API gateway                           (127.0.0.1:${WEB_PORT} only, for an existing proxy)
 #   db           PostgreSQL 16                                       (internal only)
 #   env-gateway  Docker Environment Gateway                          (internal only, holds the Docker socket)
 #   rd-p-*       one isolated container per project, created at runtime by env-gateway
 #
 # Usage (from this directory):  ./install.sh      — or see README.md for the manual steps.
+#
+# The bundled Caddy only starts when COMPOSE_PROFILES=bundled-proxy (set in .env). If the VPS already
+# runs a web server on 80/443, leave it unset and point that server at 127.0.0.1:${WEB_PORT:-3100}.
 name: relaydock
 
 services:
   caddy:
     image: caddy:2-alpine
+    profiles: [bundled-proxy]
     restart: unless-stopped
     depends_on: [web]
     ports:
@@ -44,6 +48,9 @@ services:
       RELAYDOCK_TRUSTED_HOSTS: env-gateway
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    ports:
+      # Loopback only: lets a reverse proxy already running on the host reach the app.
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
     networks: [edge, backend]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/auth/state').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

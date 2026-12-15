@@ -4,8 +4,8 @@ Everything runs in **separate containers** on one VPS:
 
 | Container | Role | Exposed |
 |---|---|---|
-| `caddy` | HTTPS with automatic Let's Encrypt certificates, reverse proxy | **80, 443** (only public entry point) |
-| `web` | Next.js PWA + API gateway + agent runner | internal |
+| `caddy` | HTTPS with automatic Let's Encrypt certificates, reverse proxy (skipped if the VPS already has a web server, see below) | **80, 443** (only public entry point) |
+| `web` | Next.js PWA + API gateway + agent runner | `127.0.0.1:3100` only |
 | `db` | PostgreSQL 16 (volume `pgdata`) | internal |
 | `env-gateway` | Docker Environment Gateway (holds the Docker socket) | internal, no internet |
 | `rd-p-…` | one isolated container per project, created on demand | none |
@@ -45,6 +45,26 @@ The installer:
 - checks that DNS points at this VPS and opens 80/443 in `ufw` if it is active,
 - builds the images (the first build takes about 5 minutes) and starts the containers,
 - prints the gateway URL and secret to paste into the app.
+
+### VPS that already runs a web server on 80/443
+
+If something already listens on 80/443 (for example a Caddy serving other sites), the installer
+leaves the bundled Caddy off (`COMPOSE_PROFILES=` in `.env`). RelayDock then listens on
+`127.0.0.1:3100` only, and your existing server forwards the new domain to it. If that server runs
+in a container, the installer connects it to the `relaydock_edge` network, and the upstream is
+`relaydock-web-1:3000`. The installer prints the exact block. For Caddy it is:
+
+```caddy
+relaydock.yourdomain.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3100 {   # or relaydock-web-1:3000 for a Caddy container
+		flush_interval -1            # chat streams over SSE: don't buffer
+	}
+}
+```
+
+Then reload Caddy (`systemctl reload caddy`, or `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`).
+For nginx use `proxy_pass http://127.0.0.1:3100;` with `proxy_buffering off;`. Your other sites are not touched.
 
 ## 4. First run
 
