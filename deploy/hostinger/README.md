@@ -23,28 +23,23 @@ Everything runs in **separate containers** on one VPS:
    - Domain elsewhere: add the A record at your registrar.
 4. Note the root password, or add your SSH key under **VPS → Settings → SSH keys**.
 
-## 2. Get the code onto the VPS
+## 2. Install with one command
+
+Open a root shell on the VPS (hPanel **VPS → Overview → Browser terminal**, or `ssh root@<VPS_IP>`) and run:
 
 ```bash
-ssh root@<VPS_IP>
-apt-get update && apt-get install -y git
-git clone https://github.com/neofinn/relaydock.git /opt/relaydock
-cd /opt/relaydock && git checkout main   # or the branch you want to deploy
+curl -fsSL https://raw.githubusercontent.com/neofinn/relaydock/main/deploy/hostinger/bootstrap.sh | bash -s -- relay.yourdomain.com
 ```
 
-## 3. Install
-
-```bash
-cd /opt/relaydock/deploy/hostinger
-./install.sh
-```
-
-The installer:
-- installs Docker if it's missing,
-- asks for your domain and writes `.env` with freshly generated secrets (`POSTGRES_PASSWORD`, `RELAYDOCK_MASTER_KEY`, `RD_GATEWAY_SECRET`, mode 600),
+This clones the repo to `/opt/relaydock` and runs `deploy/hostinger/install.sh --domain … --yes`, which:
+- installs Docker if it's missing, and adds a 2 GB swap file on VPSes with less than 6 GB of memory,
+- writes `.env` with freshly generated secrets (`POSTGRES_PASSWORD`, `RELAYDOCK_MASTER_KEY`, `RD_GATEWAY_SECRET`, mode 600),
 - checks that DNS points at this VPS and opens 80/443 in `ufw` if it is active,
 - builds the images (the first build takes about 5 minutes) and starts the containers,
-- prints the gateway URL and secret to paste into the app.
+- if another web server already uses 80/443, routes the domain through it (below).
+
+Running the same command again updates an existing install. For the interactive version:
+`git clone https://github.com/neofinn/relaydock.git /opt/relaydock && cd /opt/relaydock/deploy/hostinger && ./install.sh`.
 
 ### VPS that already runs a web server on 80/443
 
@@ -52,7 +47,12 @@ If something already listens on 80/443 (for example a Caddy serving other sites)
 leaves the bundled Caddy off (`COMPOSE_PROFILES=` in `.env`). RelayDock then listens on
 `127.0.0.1:3100` only, and your existing server forwards the new domain to it. If that server runs
 in a container, the installer connects it to the `relaydock_edge` network, and the upstream is
-`relaydock-web-1:3000`. The installer prints the exact block. For Caddy it is:
+`relaydock-web-1:3000`.
+
+For **Caddy** (on the host at `/etc/caddy/Caddyfile`, or in a container with a bind-mounted Caddyfile)
+the installer adds the site itself with `--yes` (or after asking): it backs up the Caddyfile
+(`Caddyfile.bak.<time>`), appends the block, validates and reloads Caddy, and restores the backup if
+Caddy rejects it. Your other sites are not changed. For anything else it prints the block to add:
 
 ```caddy
 relaydock.yourdomain.com {
@@ -66,10 +66,10 @@ relaydock.yourdomain.com {
 Then reload Caddy (`systemctl reload caddy`, or `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`).
 For nginx use `proxy_pass http://127.0.0.1:3100;` with `proxy_buffering off;`. Your other sites are not touched.
 
-## 4. First run
+## 3. First run
 
 1. Open `https://<your-domain>` in Safari on the iPhone, create the owner account, then **Share → Add to Home Screen**.
-2. **Settings → VPS environment gateways → Add**: URL `http://env-gateway:8787`, shared secret = `RD_GATEWAY_SECRET` from `.env` (`grep RD_GATEWAY_SECRET .env`). Tap **Test**.
+2. The owner account gets this VPS's environment gateway (**This VPS**, `http://env-gateway:8787`) automatically. To add it by hand: **Settings → VPS environment gateways → Add** with the `RD_GATEWAY_SECRET` from `.env`.
 3. Add a model provider (Anthropic key, or any OpenAI-compatible URL + key + model), and optionally GitHub and MCP connectors.
 4. **Projects → New** creates the project's isolated container.
 
