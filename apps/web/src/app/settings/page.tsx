@@ -24,6 +24,12 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 const select = "min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3";
 
+const PROVIDER_PRESETS: Record<string, { kind: "anthropic" | "openai_compatible"; label: string; baseUrl: string; model: string }> = {
+  "Anthropic (Claude)": { kind: "anthropic", label: "Claude", baseUrl: "", model: "claude-opus-5-5" },
+  "ScaleMax · Claude (Anthropic-compatible)": { kind: "anthropic", label: "ScaleMax Claude", baseUrl: "https://api.scalemax.pro", model: "claude-opus-5-5[1m]" },
+  "ScaleMax · any model (OpenAI-compatible)": { kind: "openai_compatible", label: "ScaleMax", baseUrl: "https://api.scalemax.pro/v1", model: "gpt-5.6-sol" },
+};
+
 function ProviderForm({ onDone }: { onDone: () => void }) {
   const [kind, setKind] = useState<"anthropic" | "openai_compatible">("anthropic");
   const [label, setLabel] = useState("Claude");
@@ -56,6 +62,23 @@ function ProviderForm({ onDone }: { onDone: () => void }) {
   return (
     <Card>
       <form onSubmit={submit} className="space-y-3">
+        <Field label="Start from" hint="ScaleMax: one prepaid key for Claude, GPT, Gemini and more (scalemax.pro)">
+          <select
+            className={select}
+            defaultValue=""
+            onChange={(e) => {
+              const p = PROVIDER_PRESETS[e.target.value];
+              if (!p) return;
+              setKind(p.kind);
+              setLabel(p.label);
+              setBaseUrl(p.baseUrl);
+              setModel(p.model);
+            }}
+          >
+            <option value="">Choose a preset (optional)</option>
+            {Object.keys(PROVIDER_PRESETS).map((k) => <option key={k}>{k}</option>)}
+          </select>
+        </Field>
         <Field label="Type">
           <select
             className={select}
