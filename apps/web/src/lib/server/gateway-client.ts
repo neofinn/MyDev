@@ -9,6 +9,8 @@ import {
   type EnvironmentInfo,
   type ExecRequest,
   type GitCloneRequest,
+  type HostExecRequest,
+  type HostInfo,
   type ListFilesResponse,
   type ReadFileResponse,
 } from "@relaydock/shared";
@@ -100,6 +102,18 @@ export class GatewayClient {
 
   async *exec(id: string, req: ExecRequest, signal?: AbortSignal) {
     yield* this.frames(await this.request("POST", `v1/environments/${id}/exec`, req, signal));
+  }
+  /** Whether this gateway runs commands on its host (RD_HOST_EXEC=1). Older gateways answer 404: treated as off. */
+  async hostInfo(): Promise<HostInfo> {
+    try {
+      return await this.json<HostInfo>("GET", "v1/host");
+    } catch {
+      return { hostExec: false };
+    }
+  }
+  /** Run a command on the gateway's host (root) for the server technician. */
+  async *hostExec(req: HostExecRequest, signal?: AbortSignal) {
+    yield* this.frames(await this.request("POST", "v1/host/exec", req, signal));
   }
   async *clone(id: string, req: GitCloneRequest, signal?: AbortSignal) {
     yield* this.frames(await this.request("POST", `v1/environments/${id}/git/clone`, req, signal));

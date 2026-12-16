@@ -49,6 +49,8 @@ services:
       # Registered for the owner account on first sign-up, so nothing needs pasting.
       RELAYDOCK_DEFAULT_GATEWAY_URL: http://env-gateway:8787
       RELAYDOCK_DEFAULT_GATEWAY_SECRET: ${RD_GATEWAY_SECRET}
+      # technician.sh on the host reports problems with this token (POST /api/technician/report)
+      RELAYDOCK_TECHNICIAN_TOKEN: ${RD_TECHNICIAN_TOKEN:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     ports:
@@ -94,6 +96,9 @@ services:
       RD_DEFAULT_CPUS: ${RD_DEFAULT_CPUS:-1}
       RD_DEFAULT_MEMORY_MB: ${RD_DEFAULT_MEMORY_MB:-2048}
       RD_RUNTIME: ${RD_RUNTIME:-}
+      # Server technician: lets the (signed) web app run root commands on this VPS. Set to 0 to turn off.
+      RD_HOST_EXEC: ${RD_HOST_EXEC:-1}
+      RD_HOST_EXEC_IMAGE: relaydock/env-gateway:latest
     volumes:
       # Root-equivalent on the host: this container is never published to the internet.
       - /var/run/docker.sock:/var/run/docker.sock

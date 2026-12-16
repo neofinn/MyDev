@@ -6,7 +6,8 @@ import { db, schema } from "../db";
 import { GatewayClient } from "../gateway-client";
 import { gh, isGithubUrl, type RepoSummary } from "../github";
 import type { McpConnection } from "../mcp";
-import { classifyCommand } from "./risk";
+import { classifyCommand, classifyHostCommand } from "./risk";
+import { callApi, readDocs, type ApiConnection } from "../api-connections";
 
 export interface ToolOutput {
   content: string;
@@ -74,7 +75,7 @@ export interface ProjectContext {
 
 /** Stream an exec (command or clone) into a command_runs row + live events. */
 async function streamCommand(
-  project: ProjectContext,
+  project: { projectId: string | null },
   ctx: ToolContext,
   label: string,
   frames: AsyncIterable<import("@relaydock/shared").ExecFrame>,
@@ -347,4 +348,99 @@ export function mcpTools(connections: McpConnection[]): ToolSpec[] {
     }
   }
   return out;
+}
+
+/**
+ * The server technician's tools: commands on the VPS itself (root, through the gateway's host exec).
+ * mode "ask": read-only commands run, the rest wait for approval. mode "auto": everything runs except
+ * destructive commands (stopping services, deleting containers/volumes, firewall/account changes, reboots).
+ */
+export function serverTools(gateway: GatewayClient, mode: "ask" | "auto", serverLabel: string): ToolSpec[] {
+  const classify = (command: string) => {
+    const c = classifyHostCommand(command);
+    return { ...c, autoApprove: c.risk === "read" || (mode === "auto" && c.risk === "write") };
+  };
+  return [
+    zodTool({
+      name: "server_run_command",
+      description:
+        `Run a shell command as root directly on the server "${serverLabel}" (the VPS itself, not a project container): ` +
+        "inspect services, Docker, logs, disk, network, certificates, and fix problems. " +
+        (mode === "auto"
+          ? "Commands run straight away, except destructive ones (stopping services, deleting containers/volumes, firewall or account changes, reboots), which wait for the user's approval."
+          : "Read-only commands run straight away; anything that changes the server waits for the user's approval.") +
+        " Prefer non-interactive flags (-y, --no-pager) and bounded output (tail, --since). Output streams to the user.",
+      schema: z.object({
+        command: z.string().min(1),
+        cwd: z.string().regex(/^\//).optional().describe("Absolute working directory on the server; default /root"),
+        timeout_sec: z.number().int().min(1).max(3600).default(120),
+      }),
+      classify: (i) => classify(i.command),
+      run: (i, ctx) =>
+        streamCommand({ projectId: null }, ctx, i.command, gateway.hostExec({ command: i.command, cwd: i.cwd, timeoutSec: i.timeout_sec }, ctx.signal)),
+    }),
+    zodTool({
+      name: "server_read_file",
+      description: `Read a text file on the server "${serverLabel}" (absolute path), e.g. a config file or log. Shows at most the last max_lines lines.`,
+      schema: z.object({ path: z.string().regex(/^\//, "absolute path"), max_lines: z.number().int().min(1).max(5000).default(400) }),
+      classify: () => ({ risk: "read" }),
+      run: (i, ctx) =>
+        streamCommand(
+          { projectId: null },
+          ctx,
+          `tail -n ${i.max_lines} ${i.path}`,
+          gateway.hostExec({ command: `tail -n ${i.max_lines} -- '${i.path.replace(/'/g, `'\\''`)}'`, timeoutSec: 30 }, ctx.signal),
+        ),
+    }),
+  ];
+}
+
+/** Tools for every API the user connected (Settings → APIs): read its docs, then call it with the key injected. */
+export function apiTools(userId: string, conns: ApiConnection[]): ToolSpec[] {
+  if (!conns.length) return [];
+  const names = conns.map((c) => c.name) as [string, ...string[]];
+  const byName = new Map(conns.map((c) => [c.name, c]));
+  const get = (name: string) => {
+    const c = byName.get(name);
+    if (!c) throw new Error(`Unknown API ${name}`);
+    return c;
+  };
+  return [
+    zodTool({
+      name: "api_docs",
+      description:
+        "Read the documentation of a connected API. Without a query: an overview (endpoint list for OpenAPI docs). " +
+        "With a query: the endpoints or sections that match. Read the docs before calling an endpoint you haven't used.",
+      schema: z.object({ api: z.enum(names), query: z.string().optional().describe("Words to look for, e.g. 'dns records zone'") }),
+      classify: () => ({ risk: "read" }),
+      run: async (i) => {
+        const c = get(i.api);
+        return { content: `${c.name} — base URL ${c.baseUrl}${c.description ? `\n${c.description}` : ""}\n\n${readDocs(c.docs, i.query)}` };
+      },
+    }),
+    zodTool({
+      name: "api_request",
+      description:
+        "Call an endpoint of a connected API. The path is relative to the API's base URL; the API key is added by the platform " +
+        "(never put keys in headers or the query). GET/HEAD may run straight away; anything that changes data waits for the user's approval.",
+      schema: z.object({
+        api: z.enum(names),
+        method: z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+        path: z.string().min(1).describe("e.g. /api/dns/v1/zones/example.com"),
+        query: z.record(z.string(), z.string()).optional(),
+        headers: z.record(z.string(), z.string()).optional(),
+        body: z.unknown().optional().describe("JSON body (object) or a string"),
+      }),
+      classify: (i) => {
+        const c = byName.get(i.api);
+        if (i.method === "GET" || i.method === "HEAD") return { risk: "read", autoApprove: c?.autoApproveReads ?? false };
+        if (i.method === "DELETE") return { risk: "destructive", reason: `DELETE on ${i.api}` };
+        return { risk: "write", reason: `${i.method} on ${i.api}` };
+      },
+      run: async (i, ctx) => {
+        const r = await callApi(userId, get(i.api), i, ctx.signal);
+        return { content: `${r.summary}\n\n${clip(r.body, 40_000)}`, isError: !r.ok };
+      },
+    }),
+  ];
 }

@@ -8,6 +8,9 @@
 #   - frees disk when under 2 GB free: old Docker images and build cache only (never volumes or data);
 #   - takes a database backup when the last one is more than 24 hours old, keeps the newest 14.
 # It never touches .env, the database contents, other apps' containers or the Caddyfile.
+# Problems it can't fix go to the AI technician in the RelayDock app (POST /api/technician/report, using
+# RD_TECHNICIAN_TOKEN), which works out the cause with your model provider and fixes it with server commands.
+# The same problems are handed over at most once every 6 hours.
 # Report: /var/lib/relaydock/technician.json, log: /var/lib/relaydock/technician.log
 #   ./technician.sh           one round (what the timer runs)
 #   ./technician.sh status    show the last report and the latest actions
@@ -110,4 +113,19 @@ tail -n 500 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
   sep=""; for p in "${PROBLEMS[@]}"; do printf '%s"%s"' "$sep" "$p"; sep=","; done
   printf ']}\n'
 } > "$ST/technician.json"
+
+# ---- hand what's left to the AI technician in the app
+TOKEN="$(grep -E '^RD_TECHNICIAN_TOKEN=' .env | head -1 | cut -d= -f2-)"
+WEB_PORT="$(grep -E '^WEB_PORT=' .env | head -1 | cut -d= -f2-)"
+if [ "${#PROBLEMS[@]}" -gt 0 ] && [ -n "$TOKEN" ] && running web; then
+  KEY=$(printf '%s\n' "${PROBLEMS[@]}" | sha256sum | cut -c1-16)
+  LAST_KEY=$(cut -d' ' -f1 "$ST/handed-over" 2>/dev/null); LAST_AT=$(cut -d' ' -f2 "$ST/handed-over" 2>/dev/null || echo 0)
+  if [ "$KEY" != "$LAST_KEY" ] || [ $(( $(date +%s) - ${LAST_AT:-0} )) -gt 21600 ]; then
+    if R=$(curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+         --data-binary @"$ST/technician.json" "http://127.0.0.1:${WEB_PORT:-3100}/api/technician/report" 2>&1); then
+      echo "$KEY $(date +%s)" > "$ST/handed-over"
+      case "$R" in *threadId*) did "Handed the problems to the AI technician in the app." ;; esac
+    fi
+  fi
+fi
 exit 0

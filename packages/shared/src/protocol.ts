@@ -93,3 +93,18 @@ export const GitCloneRequest = z.object({
 export type GitCloneRequest = z.infer<typeof GitCloneRequest>;
 
 export const ErrorResponse = z.object({ error: z.string() });
+
+/**
+ * Run a command on the gateway's host (the VPS itself), as root, for the server technician.
+ * Only served when the gateway runs with RD_HOST_EXEC=1.
+ */
+export const HostExecRequest = z.object({
+  command: z.string().min(1).max(20000),
+  /** Absolute working directory on the host; defaults to /root. */
+  cwd: z.string().max(1024).regex(/^\//, "cwd must be an absolute path").optional(),
+  timeoutSec: z.number().int().min(1).max(3600).optional(),
+});
+export type HostExecRequest = z.infer<typeof HostExecRequest>;
+
+export const HostInfo = z.object({ hostExec: z.boolean() });
+export type HostInfo = z.infer<typeof HostInfo>;

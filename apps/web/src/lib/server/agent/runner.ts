@@ -10,7 +10,8 @@ import { openUserConnectors } from "../mcp";
 import { abortRun, publish, setAbort } from "./bus";
 import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
-import { environmentTools, githubTools, mcpTools, type ToolSpec } from "./tools";
+import { apiTools, environmentTools, githubTools, mcpTools, serverTools, type ToolSpec } from "./tools";
+import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
 
 const MAX_TURNS_PER_RUN = 60;
@@ -54,7 +55,13 @@ async function loadHistory(threadId: string) {
   return rows.map((r) => r.native);
 }
 
-function systemPrompt(opts: { project: { name: string; repoUrl: string | null; repoDir: string | null } | null; github: boolean; mcp: string[] }) {
+function systemPrompt(opts: {
+  project: { name: string; repoUrl: string | null; repoDir: string | null } | null;
+  github: boolean;
+  mcp: string[];
+  apis: Array<{ name: string; description: string }>;
+  server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null;
+}) {
   const lines = [
     "You are RelayDock, an AI coding and workspace assistant. The user is usually on an iPhone, so keep replies concise and well-structured; use short code blocks.",
     "",
@@ -64,17 +71,37 @@ function systemPrompt(opts: { project: { name: string; repoUrl: string | null; r
     "- Prefer small, reviewable steps. Before destructive operations, explain why they are needed.",
     "- Never print, echo or try to read secrets or tokens. Credentials are injected by the platform when needed.",
   ];
+  if (opts.server) {
+    lines.push(
+      "",
+      `You are the server technician for "${opts.server.label}", the VPS that runs RelayDock and its project environments.`,
+      "Your job: find the cause of problems (services down, HTTPS/certificate errors, disk, memory, Docker, DNS, firewall) and fix them safely.",
+      "Work like a careful on-call engineer: look first (status, logs, config), explain the cause in one or two sentences, then make the smallest fix and check that it worked.",
+      "Back up a config file before editing it (cp file file.bak.$(date +%s)). Never delete data volumes, databases or other apps' files. Prefer reloads over restarts.",
+      "RelayDock itself lives in /opt/relaydock (compose files in deploy/hostinger, run `./technician.sh status` there for the watchdog's report). Other apps on the server are not yours to change unless the user asks.",
+      opts.server.hostExec
+        ? opts.server.mode === "auto"
+          ? "server_run_command runs commands as root straight away; destructive ones still wait for the user's approval."
+          : "server_run_command runs read-only commands straight away; changes wait for the user's approval, so batch a fix into one clear command."
+        : "Server commands are not available: the gateway runs without RD_HOST_EXEC=1 or the technician is turned off. Say so and explain how to enable it (Settings → Technician).",
+      "If the cause isn't clear from the server, look it up: read connected API docs (api_docs) and use the provider APIs the user connected.",
+    );
+  }
   if (opts.project) {
     lines.push(
       "",
       `Active project: "${opts.project.name}". It has an isolated Docker environment; the workspace is /workspace (paths are relative to it).`,
       opts.project.repoUrl ? `Repository: ${opts.project.repoUrl} cloned at /workspace/${opts.project.repoDir ?? ""}.` : "No repository cloned yet.",
     );
-  } else {
+  } else if (!opts.server) {
     lines.push("", "No project environment is attached to this chat, so file and command tools are unavailable. Suggest creating a project if the user needs one.");
   }
   if (opts.github) lines.push("GitHub is connected: you can list repos, read files, push branches, and open pull requests/issues (with approval).");
   if (opts.mcp.length) lines.push(`Connected MCP connectors: ${opts.mcp.join(", ")}.`);
+  if (opts.apis.length) {
+    lines.push("", "Connected APIs (use api_docs to read their documentation, then api_request; keys are added for you):");
+    for (const a of opts.apis) lines.push(`- ${a.name}${a.description ? `: ${a.description}` : ""}`);
+  }
   return lines.join("\n");
 }
 
@@ -110,7 +137,19 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
       specs.push(...environmentTools({ projectId: project.id, envId: project.envId, gateway }, ghToken));
     }
   }
+  let server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null = null;
+  if (thread.kind === "technician" && thread.gatewayId) {
+    const [gw] = await db.select().from(schema.gateways).where(and(eq(schema.gateways.id, thread.gatewayId), eq(schema.gateways.userId, thread.userId)));
+    if (gw) {
+      const gateway = await GatewayClient.forGateway(thread.userId, gw.id);
+      const hostExec = gw.technicianMode !== "off" && (await gateway.hostInfo()).hostExec;
+      server = { label: gw.label, mode: gw.technicianMode, hostExec };
+      if (hostExec) specs.push(...serverTools(gateway, gw.technicianMode === "auto" ? "auto" : "ask", gw.label));
+    }
+  }
   if (ghToken) specs.push(...githubTools(ghToken));
+  const apis = await listApiConnections(thread.userId, true);
+  specs.push(...apiTools(thread.userId, apis));
   const mcp = await openUserConnectors(thread.userId);
   for (const e of mcp.errors) emit({ type: "notice", text: `MCP connector unavailable — ${e}` });
   specs.push(...mcpTools(mcp.connections));
@@ -124,6 +163,8 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
       project: project ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir } : null,
       github: !!ghToken,
       mcp: mcp.connections.map((c) => c.connectorName),
+      apis: apis.map((a) => ({ name: a.name, description: a.description })),
+      server,
     }),
     signal,
     emit,

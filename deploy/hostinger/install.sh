@@ -55,11 +55,17 @@ if [ ! -f .env ]; then
   sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" .env
   sed -i "s|^RELAYDOCK_MASTER_KEY=.*|RELAYDOCK_MASTER_KEY=$(openssl rand -base64 32)|" .env
   sed -i "s|^RD_GATEWAY_SECRET=.*|RD_GATEWAY_SECRET=$(openssl rand -hex 32)|" .env
+  sed -i "s|^RD_TECHNICIAN_TOKEN=.*|RD_TECHNICIAN_TOKEN=$(openssl rand -hex 32)|" .env
   # Something else already serving 80/443 (Caddy, nginx, Traefik, ...)? Then run behind it.
   if port_in_use 80 || port_in_use 443; then
     say "Ports 80/443 are already in use: RelayDock will run behind your existing web server"
     sed -i "s|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=|" .env
   fi
+fi
+# Installs from before the AI technician: give technician.sh its token.
+if ! grep -q '^RD_TECHNICIAN_TOKEN=.\+' .env; then
+  sed -i '/^RD_TECHNICIAN_TOKEN=/d' .env
+  printf '\nRD_TECHNICIAN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 fi
 set -a; . ./.env; set +a
 BUNDLED=0; case ",${COMPOSE_PROFILES:-}," in *,bundled-proxy,*) BUNDLED=1 ;; esac

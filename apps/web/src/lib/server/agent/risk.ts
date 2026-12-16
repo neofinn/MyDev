@@ -54,3 +54,56 @@ export function classifyCommand(command: string): { risk: Risk; reason: string |
   const segments = command.split(/\|\||&&|;|\||\n/);
   return segments.every(segmentIsReadOnly) ? { risk: "read", reason: null } : { risk: "write", reason: null };
 }
+
+const HOST_DESTRUCTIVE: Array<[RegExp, string]> = [
+  [/\b(reboot|shutdown|poweroff|halt)\b|\binit\s+[06]\b/, "restarts or powers off the server"],
+  [/\bsystemctl\s+(stop|disable|mask|kill|isolate|poweroff|reboot|halt)\b/, "stops or disables a system service"],
+  [/\bdocker\s+(rm|rmi|kill)\b|\bdocker\s+(container|image|volume|network|system|builder)\s+(rm|prune|remove)\b|\bdocker\s+(volume|system)\s+prune\b|\bdocker\s+compose\b[^\n]*\bdown\b[^\n]*(-v|--volumes)\b/, "deletes containers, images or volumes"],
+  [/\b(apt|apt-get|dpkg|snap)\s+(remove|purge|autoremove)\b|\bdpkg\s+(-r|-P)\b/, "uninstalls packages"],
+  [/\bufw\s+(disable|reset)\b|\biptables\s+(-F|--flush|-X)\b|\bnft\s+flush\b/, "turns off or clears the firewall"],
+  [/\b(userdel|deluser|passwd|chpasswd|usermod)\b/, "changes user accounts or passwords"],
+  [/\brm\b[^\n]*\s\/(etc|var\/lib|boot|usr|opt|root|home)\b/, "deletes system files"],
+  [/\b(crontab\s+-r)\b/, "removes scheduled jobs"],
+];
+
+const HOST_READ_ONLY = new Set([
+  "free", "uptime", "ps", "pgrep", "ss", "netstat", "ip", "lsblk", "lsof", "hostname", "hostnamectl", "who", "w", "last",
+  "journalctl", "dmesg", "getent", "dig", "host", "nslookup", "ping", "traceroute", "lscpu", "nproc", "vmstat", "iostat",
+  "timedatectl", "ufw", "openssl", "test", "[", "zcat", "zgrep",
+]);
+
+function hostSegmentIsReadOnly(seg: string): boolean {
+  const s = seg.trim();
+  const words = s.split(/\s+/);
+  const cmd = words[0] ?? "";
+  if (segmentIsReadOnly(s)) return true;
+  if (cmd === "sudo") return hostSegmentIsReadOnly(words.slice(1).join(" "));
+  if (cmd === "systemctl") return ["status", "is-active", "is-enabled", "is-failed", "list-units", "list-timers", "show", "cat"].includes(words[1] ?? "");
+  if (cmd === "ufw") return words[1] === "status";
+  if (cmd === "openssl") return ["s_client", "x509", "version"].includes(words[1] ?? "");
+  if (cmd === "ip") return !/\b(add|del|delete|set|flush|change|replace)\b/.test(s);
+  if (cmd === "docker") {
+    const sub = words.slice(1).filter((w) => !w.startsWith("-"));
+    const [a, b] = sub;
+    if (["ps", "logs", "inspect", "stats", "images", "info", "version", "top", "port", "diff"].includes(a ?? "")) return true;
+    if (["container", "image", "volume", "network", "system"].includes(a ?? "")) return ["ls", "list", "inspect", "df", "info"].includes(b ?? "");
+    if (a === "compose") return ["ps", "logs", "config", "images", "ls", "top", "version"].includes(b ?? "");
+    return false;
+  }
+  if (cmd === "curl") return !/\s(-X|--request|-d|--data\S*|-F|--form|-T|--upload-file|-o|--output|-O|--remote-name)\b/.test(` ${s}`);
+  if (cmd === "journalctl") return !/\s(--vacuum|--rotate|--flush)/.test(s) && !/\s(-f|--follow)\b/.test(s);
+  return HOST_READ_ONLY.has(cmd);
+}
+
+/**
+ * Classify a command for the server itself (root on the VPS). Stricter than in a project container:
+ * stopping services, deleting containers/volumes, firewall and account changes are destructive.
+ */
+export function classifyHostCommand(command: string): { risk: Risk; reason: string | null } {
+  for (const [re, why] of HOST_DESTRUCTIVE) if (re.test(command)) return { risk: "destructive", reason: why };
+  const base = classifyCommand(command);
+  if (base.risk === "destructive") return base;
+  if (/[>`]|\$\(|<\(|&\s*$|(^|[^&])&([^&]|$)/.test(command.replace(/2>&1/g, "").replace(/>\s*\/dev\/null/g, ""))) return { risk: "write", reason: null };
+  const segments = command.split(/\|\||&&|;|\||\n/);
+  return segments.every(hostSegmentIsReadOnly) ? { risk: "read", reason: null } : { risk: "write", reason: null };
+}

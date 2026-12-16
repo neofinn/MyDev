@@ -10,7 +10,8 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   const gw = await GatewayClient.forGateway(user.id, id);
   try {
     const { environments } = await gw.list();
-    return NextResponse.json({ ok: true, environments: environments.length });
+    const { hostExec } = await gw.hostInfo();
+    return NextResponse.json({ ok: true, environments: environments.length, hostExec });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message });
   }

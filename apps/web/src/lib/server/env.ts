@@ -38,6 +38,11 @@ export const env = {
     const secret = process.env.RELAYDOCK_DEFAULT_GATEWAY_SECRET;
     return url && secret ? { url, secret } : undefined;
   },
+  /** Shared with deploy/hostinger/technician.sh, which reports server problems to POST /api/technician/report. */
+  get technicianToken() {
+    const v = process.env.RELAYDOCK_TECHNICIAN_TOKEN ?? "";
+    return v.length >= 32 ? v : undefined;
+  },
   get githubClientId() {
     return process.env.GITHUB_CLIENT_ID || undefined;
   },

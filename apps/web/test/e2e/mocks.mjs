@@ -15,6 +15,14 @@ const PORT = Number(process.env.MOCK_PORT ?? 4010);
 export const requests = [];
 
 function script(turn, toolNames) {
+  if (toolNames.includes("server_run_command")) {
+    // Technician chat: look at the server, read API docs, call the API, then make a change (needs approval).
+    if (turn === 0) return { text: "Checking the server.", tool: { name: "server_run_command", input: { command: "uname -s && test -d /proc/1 && echo HOST_OK" } } };
+    if (turn === 1) return { text: "Reading the API docs.", tool: { name: "api_docs", input: { api: "mockapi", query: "items" } } };
+    if (turn === 2) return { text: "Calling the API.", tool: { name: "api_request", input: { api: "mockapi", method: "GET", path: "/items" } } };
+    if (turn === 3) return { text: "Applying the fix.", tool: { name: "server_run_command", input: { command: "touch /tmp/rd-technician-test && echo FIXED" } } };
+    return { text: "Technician done: the cause was X and I fixed it." };
+  }
   const mcpTool = toolNames.find((n) => n.startsWith("mcp_") && n.endsWith("__get_weather"));
   if (turn === 0) return { text: "Let me look at the workspace.", tool: { name: "run_command", input: { command: "ls -la" } } };
   if (turn === 1) return { text: "Now I'll create a file.", tool: { name: "write_file", input: { path: "hello.txt", content: "hello from relaydock\n" } } };
@@ -93,6 +101,18 @@ const srv = http.createServer(async (req, res) => {
     return transport.handleRequest(req, res, body);
   }
   requests.push({ url: req.url, headers: req.headers, body });
+  if (req.url === "/api-mock/openapi.json") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({
+      openapi: "3.0.0",
+      info: { title: "Mock API" },
+      paths: { "/items": { get: { summary: "List items" } }, "/items/{id}": { delete: { summary: "Delete an item" } } },
+    }, null, 2));
+  }
+  if (req.url.startsWith("/api-mock/v1/")) {
+    res.writeHead(req.headers["x-api-key"] === "mock-key-123456" ? 200 : 401, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ items: ["alpha", "beta"], path: req.url, echoedKey: req.headers["x-api-key"] }));
+  }
   if (req.url === "/anthropic/v1/messages") return anthropic(body, res);
   if (req.url === "/openai/v1/chat/completions") return openai(body, res);
   if (req.url.split("?")[0].endsWith("/v1/models")) {

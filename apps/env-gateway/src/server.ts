@@ -5,6 +5,7 @@ import {
   ENV_ID_RE,
   ExecRequest,
   GitCloneRequest,
+  HostExecRequest,
   ListFilesRequest,
   ReadFileRequest,
   WriteFileRequest,
@@ -13,6 +14,8 @@ import {
 import { authenticate, NonceCache } from "./auth.js";
 import type { GatewayConfig } from "./config.js";
 import { EnvironmentManager, HttpError } from "./docker.js";
+import { hostExec } from "./host.js";
+import type Docker from "dockerode";
 
 const MAX_BODY = 12 * 1024 * 1024;
 
@@ -61,7 +64,7 @@ async function streamFrames(res: ServerResponse, frames: AsyncIterable<ExecFrame
   res.end();
 }
 
-export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager, log = console) {
+export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager, log = console, docker?: Docker) {
   const nonces = new NonceCache();
 
   return createServer(async (req, res) => {
@@ -76,6 +79,18 @@ export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager
       if (!auth.ok) throw new HttpError(401, `Unauthorized: ${auth.reason}`);
 
       const parts = url.pathname.split("/").filter(Boolean); // ["v1","environments",id?,action?,sub?]
+      if (parts[0] === "v1" && parts[1] === "host") {
+        if (method === "GET" && parts.length === 2) return json(res, 200, { hostExec: cfg.hostExec && !!docker });
+        if (method === "POST" && parts[2] === "exec" && parts.length === 3) {
+          if (!docker) throw new HttpError(403, "Host commands are not available");
+          const r = parse(HostExecRequest, body);
+          const ac = new AbortController();
+          res.on("close", () => ac.abort());
+          log.info?.(`[gateway] host exec: ${r.command.slice(0, 200)}`);
+          return streamFrames(res, hostExec(docker, cfg, r, ac.signal));
+        }
+        throw new HttpError(404, "Not found");
+      }
       if (parts[0] !== "v1" || parts[1] !== "environments") throw new HttpError(404, "Not found");
       const id = parts[2];
       if (id !== undefined && !ENV_ID_RE.test(id)) throw new HttpError(400, "Invalid environment id");
