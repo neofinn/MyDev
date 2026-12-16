@@ -117,7 +117,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
 
   return (
     <Page>
-      <Header back="/projects" title={project.name} right={<Button variant="ghost" className="px-2" onClick={() => setChatSheet(true)}>Chat</Button>} />
+      <Header back="/projects" title={project.name} right={<><Button variant="ghost" className="px-2" onClick={() => router.push(`/terminal?project=${id}&back=${encodeURIComponent(`/projects/${id}`)}`)}>Terminal</Button><Button variant="ghost" className="px-2" onClick={() => setChatSheet(true)}>Chat</Button></>} />
       <div className="space-y-3 p-3">
         <ErrorText>{err}</ErrorText>
         {d.gatewayError && <ErrorText>{d.gatewayError}</ErrorText>}

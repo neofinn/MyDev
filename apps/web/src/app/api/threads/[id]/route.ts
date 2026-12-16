@@ -24,6 +24,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
     thread: { id: thread.id, title: thread.title, status: thread.status, lastError: thread.lastError, providerKind: thread.providerKind },
     provider: provider ?? null,
     project: project ?? null,
+    gatewayId: thread.kind === "technician" ? thread.gatewayId : null,
     timeline: await buildTimeline(thread.id, thread.providerKind),
   });
 });

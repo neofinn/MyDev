@@ -11,11 +11,11 @@ export async function POST(req: Request, ctx: Ctx) {
     const user = await requireUser(req);
     const { id } = await ctx.params;
     const project = await loadProject(user.id, id);
-    const b = await body(req, z.object({ command: z.string().min(1).max(20000), cwd: z.string().max(1024).optional(), timeoutSec: z.number().int().min(1).max(3600).optional() }));
+    const b = await body(req, z.object({ command: z.string().min(1).max(20000), label: z.string().max(2000).optional(), cwd: z.string().max(1024).optional(), timeoutSec: z.number().int().min(1).max(3600).optional() }));
     const gw = await projectGateway(user.id, project);
     await audit(user.id, "environment.exec", project.id, { command: b.command.slice(0, 500) });
     return sseResponse(req, async (send, signal) => {
-      await recordUserCommand(project.id, b.command, gw.exec(project.envId, { command: b.command, cwd: b.cwd, timeoutSec: b.timeoutSec ?? 600 }, signal), send);
+      await recordUserCommand(project.id, b.label ?? b.command, gw.exec(project.envId, { command: b.command, cwd: b.cwd, timeoutSec: b.timeoutSec ?? 600 }, signal), send);
     });
   } catch (e) {
     return jsonError(e);

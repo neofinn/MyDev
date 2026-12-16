@@ -11,6 +11,7 @@ interface ThreadData {
   thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
   provider: { label: string; model: string } | null;
   project: { id: string; name: string; envState: string } | null;
+  gatewayId: string | null;
   timeline: TimelineItem[];
 }
 
@@ -160,9 +161,17 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
           </span>
         }
         right={
-          data?.project ? (
-            <Link href={`/projects/${data.project.id}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Env</Link>
-          ) : null
+          <span className="flex gap-1.5">
+            {data?.gatewayId && (
+              <Link href={`/terminal?gateway=${data.gatewayId}&back=${encodeURIComponent(`/chat/${id}`)}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Terminal</Link>
+            )}
+            {data?.project && (
+              <>
+                <Link href={`/terminal?project=${data.project.id}&back=${encodeURIComponent(`/chat/${id}`)}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Terminal</Link>
+                <Link href={`/projects/${data.project.id}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Env</Link>
+              </>
+            )}
+          </span>
         }
       />
 
