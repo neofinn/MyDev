@@ -10,7 +10,7 @@ import { assertSafeOutboundUrl } from "@/lib/server/url-guard";
 export const GET = route(async (req: Request) => {
   const user = await requireUser(req);
   const rows = await db
-    .select({ id: schema.gateways.id, label: schema.gateways.label, url: schema.gateways.url, technicianMode: schema.gateways.technicianMode, createdAt: schema.gateways.createdAt })
+    .select({ id: schema.gateways.id, label: schema.gateways.label, url: schema.gateways.url, technicianMode: schema.gateways.technicianMode, shared: schema.gateways.shared, createdAt: schema.gateways.createdAt })
     .from(schema.gateways)
     .where(eq(schema.gateways.userId, user.id))
     .orderBy(asc(schema.gateways.createdAt));

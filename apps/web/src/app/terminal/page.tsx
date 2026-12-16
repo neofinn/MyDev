@@ -6,7 +6,7 @@ import { api, postStream } from "@/lib/client/api";
 import { extractCwd, workspaceRelative, wrapCommand } from "@/lib/app-update";
 import { ErrorText, Header, cx } from "@/components/ui";
 
-interface Gateway { id: string; label: string; technicianMode: "off" | "ask" | "auto" }
+interface Gateway { id: string; label: string; technicianMode: "off" | "ask" | "auto"; shared?: boolean }
 interface Project { id: string; name: string; envState: string }
 interface Entry { id: number; prompt: string; command: string; text: string; live: boolean; exit?: number | null }
 
@@ -116,7 +116,7 @@ function TerminalInner() {
     }
   }
 
-  const serverOptions = gateways.filter((g) => g.technicianMode !== "off");
+  const serverOptions = gateways.filter((g) => g.technicianMode !== "off" && !g.shared);
   return (
     <div className="flex h-dvh flex-col bg-black">
       <Header

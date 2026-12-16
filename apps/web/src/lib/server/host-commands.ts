@@ -8,6 +8,7 @@ import { ApiError } from "./http";
 export async function hostGateway(userId: string, gatewayId: string) {
   const [row] = await db.select().from(schema.gateways).where(and(eq(schema.gateways.id, gatewayId), eq(schema.gateways.userId, userId)));
   if (!row) throw new ApiError(404, "Gateway not found");
+  if (row.shared) throw new ApiError(403, "This is a shared server: only its owner can run server commands.");
   if (row.technicianMode === "off") throw new ApiError(403, "Server commands are off for this server (Settings → Technician).");
   const gw = await GatewayClient.forGateway(userId, row.id);
   if (!(await gw.hostInfo()).hostExec)

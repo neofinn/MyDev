@@ -119,6 +119,25 @@ export const gateways = pgTable("gateways", {
    * for approval) or "auto" (every command runs except destructive ones, which still wait for approval).
    */
   technicianMode: text("technician_mode").$type<"off" | "ask" | "auto">().notNull().default("ask"),
+  /**
+   * An invited member's access to the owner's own server (the deployment gateway): projects only, with resource
+   * limits. Never host commands, the technician, the server terminal or updates.
+   */
+  shared: boolean("shared").notNull().default(false),
+  createdAt: createdAt(),
+});
+
+/** Invite links the owner creates; the code is stored hashed and works once. */
+export const invites = pgTable("invites", {
+  id: id(),
+  codeHash: text("code_hash").notNull().unique(),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  note: text("note"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  usedBy: uuid("used_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
 

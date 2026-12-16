@@ -98,11 +98,12 @@ export function AppUpdate({ gatewayId }: { gatewayId: string }) {
       {s?.found && (
         <>
           <p className="font-mono text-[12px] text-zinc-500">
-            {s.head ?? "?"}
+            {s.head ?? "dev build"}
             {s.headDate ? ` · ${new Date(s.headDate).toLocaleDateString()}` : ""}
             {s.behind > 0 && s.remote ? ` → ${s.remote}` : ""}
             {s.fetchFailed ? " · couldn't reach GitHub" : ""}
           </p>
+          {s.checkError && <p className="text-[12px] text-amber-300">{s.checkError}</p>}
           {s.changes.length > 0 && (
             <button type="button" className="text-[12px] text-sky-400" onClick={() => setShowChanges(!showChanges)}>
               {showChanges ? "Hide" : "What's new"}

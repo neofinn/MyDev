@@ -15,16 +15,20 @@ export function installDir(value = process.env.RD_INSTALL_DIR): string {
 /** Prints KEY=value lines about the install: versions, pending commits, enabled extras, and the last update's log. */
 export function statusScript(dir: string): string {
   return [
-    `cd '${dir}' 2>/dev/null || { echo NODIR=1; exit 0; }`,
-    "git fetch -q origin 2>/dev/null || echo FETCHFAIL=1",
-    'U=$(git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>/dev/null || echo origin/main)',
-    'echo "BRANCH=$U"',
-    'echo "HEAD=$(git rev-parse --short HEAD)"',
-    'echo "HEADDATE=$(git log -1 --format=%cI HEAD)"',
-    'echo "REMOTE=$(git rev-parse --short "$U")"',
-    'echo "BEHIND=$(git rev-list --count HEAD.."$U")"',
-    "git log --format='LOG=%h %s' HEAD..\"$U\" | head -n 15",
-    "echo \"PROFILES=$(grep '^COMPOSE_PROFILES=' deploy/hostinger/.env 2>/dev/null | tail -n 1 | cut -d= -f2-)\"",
+    `cd '${dir}/deploy/hostinger' 2>/dev/null || { echo NODIR=1; exit 0; }`,
+    "echo \"PROFILES=$(grep '^COMPOSE_PROFILES=' .env 2>/dev/null | tail -n 1 | cut -d= -f2-)\"",
+    // Built from a checkout of the repository (RD_BUILD_FROM_SOURCE=1): versions come from git.
+    "if grep -q '^RD_BUILD_FROM_SOURCE=1' .env 2>/dev/null && [ -d ../../.git ]; then",
+    "  echo SOURCE=1; cd ../..",
+    "  git fetch -q origin 2>/dev/null || echo FETCHFAIL=1",
+    '  U=$(git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>/dev/null || echo origin/main)',
+    '  echo "BRANCH=$U"',
+    '  echo "HEAD=$(git rev-parse --short HEAD)"',
+    '  echo "HEADDATE=$(git log -1 --format=%cI HEAD)"',
+    '  echo "REMOTE=$(git rev-parse --short "$U")"',
+    '  echo "BEHIND=$(git rev-list --count HEAD.."$U")"',
+    "  git log --format='LOG=%h %s' HEAD..\"$U\" | head -n 15",
+    "fi",
     "R=0",
     `if command -v systemctl >/dev/null 2>&1 && systemctl is-active -q ${UPDATE_UNIT} 2>/dev/null; then R=1; fi`,
     `if docker ps -q --filter name=^${UPDATE_UNIT}$ 2>/dev/null | grep -q .; then R=1; fi`,
@@ -35,6 +39,10 @@ export function statusScript(dir: string): string {
 
 export interface UpdateStatus {
   found: boolean;
+  /** Built from a git checkout (RD_BUILD_FROM_SOURCE=1) rather than pulled images. */
+  source: boolean;
+  /** Set when the latest version couldn't be looked up. */
+  checkError?: string;
   fetchFailed: boolean;
   branch: string | null;
   head: string | null;
@@ -52,7 +60,7 @@ export interface UpdateStatus {
 
 export function parseStatus(out: string): UpdateStatus {
   const s: UpdateStatus = {
-    found: true, fetchFailed: false, branch: null, head: null, headDate: null, remote: null, behind: 0,
+    found: true, source: false, fetchFailed: false, branch: null, head: null, headDate: null, remote: null, behind: 0,
     changes: [], profiles: [], running: false, log: null, logTime: null, lastExit: null,
   };
   const tail: string[] = [];
@@ -62,6 +70,7 @@ export function parseStatus(out: string): UpdateStatus {
     const k = line.slice(0, i);
     const v = line.slice(i + 1);
     if (k === "NODIR") s.found = false;
+    else if (k === "SOURCE") s.source = v === "1";
     else if (k === "FETCHFAIL") s.fetchFailed = true;
     else if (k === "BRANCH") s.branch = v || null;
     else if (k === "HEAD") s.head = v || null;

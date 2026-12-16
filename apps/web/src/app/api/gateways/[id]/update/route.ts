@@ -4,6 +4,7 @@ import { audit, requireUser } from "@/lib/server/auth";
 import { ApiError, body, route, type Ctx } from "@/lib/server/http";
 import { hostGateway, runOnHost } from "@/lib/server/host-commands";
 import { installDir, parseStatus, startScript, statusScript } from "@/lib/app-update";
+import { changesSince, currentVersion, latestRelease } from "@/lib/server/release";
 
 /** What's installed on the server, what's new on GitHub, and how the last update went. */
 export const GET = route(async (req: Request, ctx: Ctx) => {
@@ -11,7 +12,22 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const { gw } = await hostGateway(user.id, id);
   const { out } = await runOnHost(gw, statusScript(installDir()), 90, req.signal);
-  return NextResponse.json(parseStatus(out));
+  const status = parseStatus(out);
+  if (status.found && !status.source) {
+    // Ready-built images: compare the version this app runs with the newest published one.
+    const current = currentVersion();
+    status.head = current.revision;
+    status.headDate = current.built;
+    try {
+      const latest = await latestRelease(req.signal);
+      status.remote = latest.revision;
+      status.changes = current.revision && latest.revision === current.revision ? [] : changesSince(latest.changes, current.revision);
+      status.behind = latest.revision && latest.revision !== current.revision ? Math.max(1, status.changes.length) : 0;
+    } catch (e) {
+      status.checkError = `Couldn't check for a new version: ${(e as Error).message}`;
+    }
+  }
+  return NextResponse.json(status);
 });
 
 /** Start updating the server (git pull + rebuild), optionally turning on the studio and phone-app images. */
