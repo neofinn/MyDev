@@ -1,0 +1,29 @@
+# Build the RelayDock images from source instead of pulling them (RD_BUILD_FROM_SOURCE=1 in .env, full repository needed).
+services:
+  web:
+    pull_policy: build
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+  env-gateway:
+    pull_policy: build
+    build:
+      context: ../..
+      dockerfile: apps/env-gateway/Dockerfile
+  workspace-image:
+    pull_policy: build
+    build:
+      context: ../../apps/env-gateway/workspace-image
+      target: workspace
+  workspace-mobile-image:
+    profiles: [mobile]
+    pull_policy: build
+    build:
+      context: ../../apps/env-gateway/workspace-image
+      target: mobile
+  workspace-studio-image:
+    profiles: [studio]
+    pull_policy: build
+    build:
+      context: ../../apps/env-gateway/workspace-image
+      target: studio
