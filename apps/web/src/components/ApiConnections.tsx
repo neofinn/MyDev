@@ -30,6 +30,13 @@ const PRESETS: Record<string, Partial<Form>> = {
     description: "Hostinger VPS, DNS, domains and billing API",
     docsUrl: "https://developers.hostinger.com/openapi/openapi.json",
   },
+  ScaleMax: {
+    name: "ScaleMax",
+    baseUrl: "https://api.scalemax.pro",
+    authType: "bearer",
+    description: "ScaleMax AI gateway: model list, usage and remaining credit (GET /v1/usage)",
+    docsUrl: "https://docs.scalemax.pro/openapi.json",
+  },
   Custom: { name: "", baseUrl: "", authType: "bearer", description: "", docsUrl: "" },
 };
 
