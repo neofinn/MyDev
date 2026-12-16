@@ -110,6 +110,38 @@ export const gateways = pgTable("gateways", {
   secretId: uuid("secret_id")
     .notNull()
     .references(() => secrets.id, { onDelete: "cascade" }),
+  /**
+   * Server technician on this gateway's host: "off" (no host commands), "ask" (read-only commands run, the rest wait
+   * for approval) or "auto" (every command runs except destructive ones, which still wait for approval).
+   */
+  technicianMode: text("technician_mode").$type<"off" | "ask" | "auto">().notNull().default("ask"),
+  createdAt: createdAt(),
+});
+
+/**
+ * Any HTTP API the user gives the assistant (Hostinger, Scalemax, Stripe, an in-house API...): base URL, how to send
+ * the key, and its documentation so the model knows the endpoints. The key is injected server-side, never shown.
+ */
+export const apiConnections = pgTable("api_connections", {
+  id: id(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  baseUrl: text("base_url").notNull(),
+  /** bearer: Authorization: Bearer KEY; header: <authName>: <prefix>KEY; query: ?<authName>=KEY; basic: user:pass; none. */
+  authType: text("auth_type").$type<"bearer" | "header" | "query" | "basic" | "none">().notNull().default("bearer"),
+  authName: text("auth_name"),
+  authPrefix: text("auth_prefix"),
+  secretId: uuid("secret_id").references(() => secrets.id, { onDelete: "set null" }),
+  description: text("description").notNull().default(""),
+  docsUrl: text("docs_url"),
+  /** Documentation text (fetched from docsUrl or pasted): Markdown, OpenAPI JSON/YAML or plain text. */
+  docs: text("docs").notNull().default(""),
+  docsFetchedAt: timestamp("docs_fetched_at", { withTimezone: true }),
+  enabled: boolean("enabled").notNull().default(true),
+  /** Run GET/HEAD requests without asking. Anything that changes data always needs approval. */
+  autoApproveReads: boolean("auto_approve_reads").notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -147,6 +179,9 @@ export const threads = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     providerConfigId: uuid("provider_config_id").references(() => providerConfigs.id, { onDelete: "set null" }),
+    /** "technician": a chat about a server (gatewayId) with host command tools; "chat": everything else. */
+    kind: text("kind").$type<"chat" | "technician">().notNull().default("chat"),
+    gatewayId: uuid("gateway_id").references(() => gateways.id, { onDelete: "set null" }),
     /** Provider kind the native history was written in; fixed for the thread's lifetime. */
     providerKind: text("provider_kind").$type<"anthropic" | "openai_compatible">().notNull(),
     title: text("title").notNull().default("New chat"),
@@ -209,9 +244,8 @@ export const commandRuns = pgTable(
   "command_runs",
   {
     id: id(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
+    /** Null for commands run on a server by the technician. */
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
     toolCallId: uuid("tool_call_id").references(() => toolCalls.id, { onDelete: "set null" }),
     source: text("source").$type<"agent" | "user">().notNull(),
     command: text("command").notNull(),

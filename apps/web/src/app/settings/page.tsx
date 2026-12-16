@@ -3,10 +3,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorText, Field, Header, Input, Page } from "@/components/ui";
+import { ApiConnections } from "@/components/ApiConnections";
 
 interface Provider { id: string; kind: string; label: string; baseUrl: string | null; model: string; isDefault: boolean; keyHint: string | null; options: Record<string, unknown> }
 interface Connector { id: string; name: string; url: string; enabled: boolean; autoApproveReads: boolean; tokenHint: string | null }
-interface Gateway { id: string; label: string; url: string }
+interface Gateway { id: string; label: string; url: string; technicianMode: "off" | "ask" | "auto" }
 interface Github { connected: boolean; login: string | null; method: string | null; oauthAvailable: boolean }
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -207,10 +208,28 @@ export default function Settings() {
               {msg[g.id] && <p className="text-[12px] text-zinc-400">{msg[g.id]}</p>}
               <div className="flex gap-2">
                 <Button variant="subtle" className="min-h-9 text-[13px]" onClick={act(g.id, () => api(`/api/gateways/${g.id}/test`, { body: {} }), (r) => {
-                  const t = r as { ok: boolean; error?: string; environments?: number };
-                  return t.ok ? `✓ Authenticated · ${t.environments} environments` : `✗ ${t.error}`;
+                  const t = r as { ok: boolean; error?: string; environments?: number; hostExec?: boolean };
+                  return t.ok
+                    ? `✓ Authenticated · ${t.environments} environments · server commands ${t.hostExec ? "available" : "not enabled (RD_HOST_EXEC=1 on the gateway)"}`
+                    : `✗ ${t.error}`;
                 })}>Test</Button>
                 <Button variant="subtle" className="min-h-9 text-[13px] text-red-300" onClick={act(g.id, () => api(`/api/gateways/${g.id}`, { method: "DELETE" }))}>Remove</Button>
+              </div>
+              <div className="space-y-2 border-t border-white/10 pt-2">
+                <Field label="Technician" hint="Diagnoses and fixes this server with your default model. The watchdog on the server sends it problems automatically.">
+                  <select className={select} value={g.technicianMode} onChange={(e) => void act(g.id, () => api(`/api/gateways/${g.id}`, { method: "PATCH", body: { technicianMode: e.target.value } }), () => "Technician mode saved")()}>
+                    <option value="ask">Ask me before changing the server (read-only commands run)</option>
+                    <option value="auto">Fix on its own (only destructive commands need approval)</option>
+                    <option value="off">Off (no server commands)</option>
+                  </select>
+                </Field>
+                <Button variant="subtle" className="w-full" disabled={g.technicianMode === "off"} onClick={async () => {
+                  setErr(null);
+                  try {
+                    const t = await api<{ id: string }>("/api/technician", { body: { gatewayId: g.id } });
+                    router.push(`/chat/${t.id}`);
+                  } catch (e) { setErr((e as Error).message); }
+                }}>Open technician</Button>
               </div>
             </Card>
           ))}
@@ -250,6 +269,8 @@ export default function Settings() {
             </Card>
           ))}
         </Section>
+
+        <ApiConnections />
 
         <Section title="Account">
           <Button variant="subtle" className="w-full" onClick={async () => { await api("/api/auth/logout", { body: {} }); router.replace("/login"); }}>Sign out</Button>

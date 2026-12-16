@@ -11,6 +11,10 @@ export interface GatewayConfig {
   pidsLimit: number;
   containerUser: string;
   maxExecOutputBytes: number;
+  /** Allow /v1/host/exec: root commands on the host, for the server technician. */
+  hostExec: boolean;
+  /** Image used for the short-lived helper container that enters the host's namespaces (needs nsenter). */
+  hostExecImage: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -35,6 +39,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     pidsLimit: Number(env.RD_PIDS_LIMIT ?? 1024),
     containerUser: env.RD_CONTAINER_USER ?? "1000:1000",
     maxExecOutputBytes: Number(env.RD_MAX_EXEC_OUTPUT_BYTES ?? 10 * 1024 * 1024),
+    hostExec: ["1", "true", "yes"].includes((env.RD_HOST_EXEC ?? "").toLowerCase()),
+    hostExecImage: env.RD_HOST_EXEC_IMAGE ?? "relaydock/env-gateway:latest",
   };
 }
 

@@ -97,6 +97,21 @@ cache only) when under 2 GB is free, and takes a database backup every 24 hours 
 reports a certificate that runs out within 14 days. It never touches `.env`, data volumes, other apps or the Caddyfile.
 Report: `/var/lib/relaydock/technician.json`; log: `/var/lib/relaydock/technician.log`.
 
+Problems the watchdog can't fix go to the **AI technician** in the app (a chat named *Technician · This VPS*). It uses
+your default model provider to find the cause, runs commands on the server as root through the gateway
+(`RD_HOST_EXEC=1`, on by default here), and reads the docs of the APIs you connected (Settings → APIs) and calls them, for example
+Hostinger's API for DNS. The same problems are handed over at most once every 6 hours. Choose how much it may do in **Settings → VPS
+environment gateways → This VPS → Technician**:
+
+| Mode | Read-only commands | Changes (restart, edit config, install) | Destructive (stop service, delete volumes, firewall, reboot) |
+|---|---|---|---|
+| Ask (default) | run | wait for your approval | wait for your approval |
+| Auto | run | run | wait for your approval |
+| Off | – | – | – |
+
+You can also open the technician yourself and ask it anything about the server. To remove the AI technician's
+access to the server entirely, set `RD_HOST_EXEC=0` in `.env` and run `docker compose up -d`.
+
 ### Moving to another server
 
 1. On the new server, run the one-command install (section 2), after pointing the domain's A record at it.

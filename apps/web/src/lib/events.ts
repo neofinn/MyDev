@@ -50,6 +50,10 @@ export const TOOL_LABELS: Record<string, string> = {
   github_read_file: "Read GitHub file",
   github_create_pull_request: "Open pull request",
   github_create_issue: "Open issue",
+  server_run_command: "Server command",
+  server_read_file: "Read server file",
+  api_docs: "Read API docs",
+  api_request: "API request",
 };
 
 export function toolTitle(name: string, input: unknown): string {
@@ -58,6 +62,14 @@ export function toolTitle(name: string, input: unknown): string {
   switch (name) {
     case "run_command":
       return s("command");
+    case "server_run_command":
+      return `Server: ${s("command")}`;
+    case "server_read_file":
+      return `Server file: ${s("path")}`;
+    case "api_docs":
+      return `${s("api")} docs${s("query") ? `: ${s("query")}` : ""}`;
+    case "api_request":
+      return `${s("api")}: ${s("method") || "GET"} ${s("path")}`;
     case "read_file":
     case "write_file":
     case "edit_file":

@@ -33,7 +33,7 @@ function InputPreview({ call }: { call: ToolCallView }) {
       </div>
     );
   }
-  if (call.name === "run_command") {
+  if (call.name === "run_command" || call.name === "server_run_command") {
     return <pre className="overflow-x-auto rounded-lg bg-black/50 p-2 font-mono text-[12px] text-zinc-200">$ {String(i.command)}{i.cwd ? `\n# cwd: ${String(i.cwd)}` : ""}</pre>;
   }
   return <pre className="max-h-48 overflow-auto rounded-lg bg-black/50 p-2 font-mono text-[12px] text-zinc-300">{JSON.stringify(call.input, null, 2)}</pre>;
@@ -46,7 +46,7 @@ export function ToolCard({ call, liveOutput }: { call: ToolCallView; liveOutput?
   const [confirming, setConfirming] = useState(false);
   const [denyNote, setDenyNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const isCommand = ["run_command", "git_clone", "git_push"].includes(call.name);
+  const isCommand = ["run_command", "git_clone", "git_push", "server_run_command", "server_read_file"].includes(call.name);
   const output = liveOutput ?? call.output ?? "";
   const s = STATUS[call.status];
 

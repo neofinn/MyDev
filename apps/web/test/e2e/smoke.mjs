@@ -163,6 +163,58 @@ assert.equal(a.body.output_config.effort, "high");
 assert.deepEqual(a.body.cache_control, { type: "ephemeral" });
 assert.ok(a.body.stream);
 
+step("APIs: connect an API with docs; key never returned");
+const mockApi = await ok("POST", "/api/apis", {
+  name: "mockapi", baseUrl: `${MOCKS}/api-mock/v1`, authType: "header", authName: "X-API-Key", key: "mock-key-123456",
+  description: "Mock items API", docsUrl: `${MOCKS}/api-mock/openapi.json`,
+});
+assert.ok(mockApi.docsChars > 50);
+const apiList = await ok("GET", "/api/apis");
+assert.ok(!JSON.stringify(apiList).includes("mock-key-123456"), "API key leaked to client");
+assert.equal((await ok("POST", `/api/apis/${mockApi.id}/test`, { path: "/items" })).status, 200);
+assert.equal((await call("POST", "/api/apis", { name: "x", baseUrl: "http://169.254.169.254/latest" })).status, 400, "SSRF to metadata must be refused");
+
+step("technician: server commands on the host, API docs + calls, approval for changes");
+{
+  const gws = await ok("GET", "/api/gateways");
+  const thisVps = gws.gateways.find((g) => g.label === "This VPS") ?? gws.gateways[0];
+  const gt = await ok("POST", `/api/gateways/${thisVps.id}/test`, {});
+  assert.equal(gt.hostExec, true, `host commands should be available: ${JSON.stringify(gt)}`);
+  await ok("PATCH", `/api/gateways/${thisVps.id}`, { technicianMode: "ask" });
+  const th = await ok("POST", "/api/technician", { gatewayId: thisVps.id, fresh: true, message: "Check the server" });
+  let t = await waitStatus(th.id, ["awaiting_approval"], 90_000);
+  const calls = () => t.timeline.filter((i) => i.kind === "tool").map((i) => i.call);
+  const look = calls().find((c) => c.name === "server_run_command");
+  assert.equal(look.status, "succeeded", JSON.stringify(look));
+  assert.match(look.result, /HOST_OK/);
+  assert.match(calls().find((c) => c.name === "api_docs").result, /GET \/items — List items/);
+  const req = calls().find((c) => c.name === "api_request");
+  assert.equal(req.status, "succeeded", JSON.stringify(req));
+  assert.match(req.result, /alpha/);
+  assert.ok(!req.result.includes("mock-key-123456"), "API key echoed back to the model");
+  const fix = calls().find((c) => c.name === "server_run_command" && c.status === "pending_approval");
+  assert.equal(fix.risk, "write");
+  await ok("POST", `/api/tool-calls/${fix.id}/decision`, { approve: true });
+  t = await waitStatus(th.id, ["idle"], 90_000);
+  assert.match(calls().find((c) => c.id === fix.id).result, /FIXED/);
+  assert.match(t.timeline.at(-1).text, /Technician done/);
+
+  if (process.env.TECH_TOKEN) {
+    step("technician: watchdog report starts the technician (token auth)");
+    const bad = await fetch(`${APP}/api/technician/report`, { method: "POST", headers: { authorization: "Bearer wrong", "content-type": "application/json" }, body: JSON.stringify({ problems: ["x"] }) });
+    assert.equal(bad.status, 401);
+    const r = await fetch(`${APP}/api/technician/report`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${process.env.TECH_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({ domain: "relay.test", https: "down", cert_days: null, disk_free_mb: 9000, last_backup: "", problems: ["https://relay.test does not answer"] }),
+    });
+    const rj = await r.json();
+    assert.ok(rj.threadId, JSON.stringify(rj));
+    const rt = await waitStatus(rj.threadId, ["awaiting_approval", "idle"], 90_000);
+    assert.match(rt.timeline.findLast((i) => i.kind === "user").text, /does not answer/);
+  }
+}
+
 step("destroy environment requires typed confirmation");
 assert.equal((await call("POST", `/api/projects/${proj.id}/environment`, { action: "destroy", confirm: "nope" })).status, 400);
 await ok("POST", `/api/projects/${proj.id}/environment`, { action: "destroy", confirm: "smoke" });

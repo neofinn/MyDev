@@ -5,9 +5,9 @@ import { createGatewayServer } from "./server.js";
 
 const cfg = loadConfig();
 const docker = new Docker(); // honours DOCKER_HOST, defaults to /var/run/docker.sock
-const server = createGatewayServer(cfg, new EnvironmentManager(docker, cfg));
+const server = createGatewayServer(cfg, new EnvironmentManager(docker, cfg), console, docker);
 server.requestTimeout = 0; // exec streams can be long-lived
 server.listen(cfg.port, cfg.host, () => {
-  console.log(`[gateway] listening on http://${cfg.host}:${cfg.port} (default image ${cfg.defaultImage})`);
+  console.log(`[gateway] listening on http://${cfg.host}:${cfg.port} (default image ${cfg.defaultImage}; host commands ${cfg.hostExec ? "on" : "off"})`);
 });
 for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => server.close(() => process.exit(0)));
