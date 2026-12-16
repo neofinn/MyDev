@@ -25,6 +25,7 @@ export const POST = route(async (req: Request) => {
       cpus: z.number().min(0.25).max(32).optional(),
       memoryMb: z.number().int().min(256).max(65536).optional(),
       createEnvironment: z.boolean().default(true),
+      autoApprove: z.boolean().default(true),
     }),
   );
   const [gw] = await db.select({ id: schema.gateways.id }).from(schema.gateways).where(and(eq(schema.gateways.id, b.gatewayId), eq(schema.gateways.userId, user.id)));
@@ -42,6 +43,7 @@ export const POST = route(async (req: Request) => {
     cpus: res.cpus ?? null,
     memoryMb: res.memoryMb ?? null,
     envState: "missing",
+    autoApprove: b.autoApprove,
   });
   await audit(user.id, "project.create", id);
   if (b.createEnvironment) {

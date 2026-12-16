@@ -11,6 +11,7 @@ import { abortRun, publish, setAbort } from "./bus";
 import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
+import { autoApproveWrites } from "./auto-approve";
 import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
@@ -57,7 +58,7 @@ async function loadHistory(threadId: string) {
 }
 
 function systemPrompt(opts: {
-  project: { name: string; repoUrl: string | null; repoDir: string | null; image: string | null } | null;
+  project: { name: string; repoUrl: string | null; repoDir: string | null; image: string | null; autoApprove: boolean } | null;
   github: boolean;
   mcp: string[];
   apis: Array<{ name: string; description: string }>;
@@ -67,7 +68,7 @@ function systemPrompt(opts: {
     "You are RelayDock, an AI coding and workspace assistant. The user is usually on an iPhone, so keep replies concise and well-structured; use short code blocks.",
     "",
     "How actions work:",
-    "- Read-only tools run immediately. Tools that write files, run non-read-only commands, push code, or change external systems pause for the user's approval in the app.",
+    "- Read-only tools run immediately. Tools that write files, run non-read-only commands, push code, or change external systems pause for the user's approval in the app, unless the project below says it works on its own.",
     "- If the user denies an action, do not retry it unchanged. Explain the alternative or ask what they want.",
     "- Prefer small, reviewable steps. Before destructive operations, explain why they are needed.",
     "- Never print, echo or try to read secrets or tokens. Credentials are injected by the platform when needed.",
@@ -95,6 +96,11 @@ function systemPrompt(opts: {
       `Active project: "${opts.project.name}". It has an isolated Docker environment; the workspace is /workspace (paths are relative to it).`,
       opts.project.repoUrl ? `Repository: ${opts.project.repoUrl} cloned at /workspace/${opts.project.repoDir ?? ""}.` : "No repository cloned yet.",
     );
+    if (opts.project.autoApprove)
+      lines.push(
+        "This project works on its own: file edits and ordinary commands in the environment run without asking (destructive commands and git pushes still wait for approval).",
+        "So when the user asks for something, build it end to end: look around, make the changes, install what is needed, run/build/test until it works, then reply with a short summary of what changed and how to see it. Ask only when a requirement is genuinely unclear.",
+      );
     if (opts.project.image?.includes("workspace-mobile"))
       lines.push(
         "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Read /opt/relaydock/MOBILE.md before starting.",
@@ -147,8 +153,8 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
     if (project?.gatewayId) {
       const gateway = await GatewayClient.forGateway(thread.userId, project.gatewayId);
       const env = { projectId: project.id, envId: project.envId, gateway };
-      specs.push(...environmentTools(env, ghToken));
-      if (isStudioImage(project.image)) specs.push(...skillTools(env));
+      const envSpecs = [...environmentTools(env, ghToken), ...(isStudioImage(project.image) ? skillTools(env) : [])];
+      specs.push(...(project.autoApprove ? autoApproveWrites(envSpecs) : envSpecs));
     }
   }
   let server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null = null;
@@ -174,7 +180,9 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
     provider,
     tools: new Map(specs.map((s) => [s.name, s])),
     system: systemPrompt({
-      project: project ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir, image: project.image } : null,
+      project: project
+        ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir, image: project.image, autoApprove: project.autoApprove }
+        : null,
       github: !!ghToken,
       mcp: mcp.connections.map((c) => c.connectorName),
       apis: apis.map((a) => ({ name: a.name, description: a.description })),
