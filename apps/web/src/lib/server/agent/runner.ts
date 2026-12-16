@@ -80,6 +80,7 @@ function systemPrompt(opts: {
       "Work like a careful on-call engineer: look first (status, logs, config), explain the cause in one or two sentences, then make the smallest fix and check that it worked.",
       "Back up a config file before editing it (cp file file.bak.$(date +%s)). Never delete data volumes, databases or other apps' files. Prefer reloads over restarts.",
       "RelayDock itself lives in /opt/relaydock (compose files in deploy/hostinger, run `./technician.sh status` there for the watchdog's report). Other apps on the server are not yours to change unless the user asks.",
+      "Never run update.sh or `docker compose up` for RelayDock in the foreground: it restarts the gateway your commands run through and cuts them off. To update RelayDock, point the user to Settings → Update app (it shows progress), or start it detached: `systemd-run --unit=relaydock-update --collect sh -c 'cd /opt/relaydock/deploy/hostinger && ./update.sh > /var/log/relaydock-update.log 2>&1'`.",
       opts.server.hostExec
         ? opts.server.mode === "auto"
           ? "server_run_command runs commands as root straight away; destructive ones still wait for the user's approval."

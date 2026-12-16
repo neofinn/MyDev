@@ -5,6 +5,7 @@ import { api } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorText, Field, Header, Input, Page } from "@/components/ui";
 import { ApiConnections } from "@/components/ApiConnections";
 import { LLM_SERVICES, type LlmService } from "@/lib/catalog";
+import { AppUpdate } from "@/components/AppUpdate";
 import { McpCatalog } from "@/components/McpCatalog";
 
 interface Provider { id: string; kind: string; label: string; baseUrl: string | null; model: string; isDefault: boolean; keyHint: string | null; options: Record<string, unknown> }
@@ -359,7 +360,9 @@ export default function Settings() {
                     router.push(`/chat/${t.id}`);
                   } catch (e) { setErr((e as Error).message); }
                 }}>Open technician</Button>
+                <Button variant="subtle" className="w-full" disabled={g.technicianMode === "off"} onClick={() => router.push(`/terminal?gateway=${g.id}`)}>Open terminal</Button>
               </div>
+              {g.technicianMode !== "off" && <AppUpdate gatewayId={g.id} />}
             </Card>
           ))}
         </Section>
