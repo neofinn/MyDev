@@ -27,7 +27,11 @@ jobs:
       - run: npm ci
       - run: npx cap sync android
       - name: Build the APK (debug, installable straight onto a phone)
-        run: cd android && ./gradlew assembleDebug --no-daemon
+        # Maven Central sometimes answers 429 (rate limit) to shared runners: retry with a pause.
+        run: |
+          cd android
+          for i in 1 2 3; do ./gradlew assembleDebug --no-daemon && exit 0; echo "Retrying in $((i * 30))s"; sleep $((i * 30)); done
+          exit 1
       - name: Signed release build (only when the signing secrets are set)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
