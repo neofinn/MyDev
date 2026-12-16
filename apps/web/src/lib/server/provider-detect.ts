@@ -1,4 +1,5 @@
 import "server-only";
+import { LLM_SERVICES, llmServiceForKey, type LlmService } from "@/lib/catalog";
 import { assertSafeOutboundUrl } from "./url-guard";
 
 /**
@@ -100,11 +101,29 @@ async function scalemax(key: string): Promise<DetectedProvider | null> {
   return null;
 }
 
-async function openaiStyle(service: string, baseUrl: string, key: string): Promise<DetectedProvider | null> {
-  const r = await getJson(`${baseUrl}/models`, { authorization: `Bearer ${key}` });
-  if (!r.ok) return null;
-  const list = ids(r.json).filter(isChatModel);
-  return { service, label: service, keyOk: true, keyType: null, balance: null, models: list.map((id) => ({ id, kind: "openai_compatible", baseUrl })), recommended: pickModel(list), notes: [] };
+async function openaiStyle(service: LlmService, key: string, base = service.baseUrl!): Promise<DetectedProvider | null> {
+  const auth = { authorization: `Bearer ${key}` };
+  if (service.verifyPath) {
+    const v = await getJson(`${base}${service.verifyPath}`, auth);
+    if (!v.ok) return null;
+  }
+  // Some model lists are public, so also send an empty chat request: a bad key gets 401/403, a good one a 400 for
+  // the missing fields (no model runs, nothing is billed).
+  if (!service.verifyPath) {
+    await assertSafeOutboundUrl(`${base}/chat/completions`);
+    const c = await fetch(`${base}/chat/completions`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (!c || c.status === 401 || c.status === 403) return null;
+  }
+  let list: string[];
+  if (service.models) {
+    list = service.models;
+  } else {
+    const r = await getJson(`${base}/models`, auth);
+    if (!r.ok) return null;
+    list = ids(r.json).filter(isChatModel);
+  }
+  const notes = service.unverifiable ? [`${service.name} only checks the key on the first message, so it isn't verified yet.`] : [];
+  return { service: service.name, label: service.name, keyOk: true, keyType: null, balance: null, models: list.map((id) => ({ id, kind: "openai_compatible", baseUrl: base })), recommended: pickModel(list), notes };
 }
 
 async function anthropic(key: string): Promise<DetectedProvider | null> {
@@ -114,48 +133,50 @@ async function anthropic(key: string): Promise<DetectedProvider | null> {
   return { service: "Anthropic", label: "Claude", keyOk: true, keyType: null, balance: null, models: list.map((id) => ({ id, kind: "anthropic", baseUrl: null })), recommended: pickModel(list), notes: [] };
 }
 
-const BY_PREFIX: Array<[RegExp, (k: string) => Promise<DetectedProvider | null>]> = [
-  [/^sk-ant-/, anthropic],
-  [/^sk-or-/, (k) => openaiStyle("OpenRouter", "https://openrouter.ai/api/v1", k)],
-  [/^gsk_/, (k) => openaiStyle("Groq", "https://api.groq.com/openai/v1", k)],
-  [/^xai-/, (k) => openaiStyle("xAI", "https://api.x.ai/v1", k)],
-  [/^sk-(proj|svcacct)-/, (k) => openaiStyle("OpenAI", "https://api.openai.com/v1", k)],
-];
+function tryService(s: LlmService, key: string) {
+  if (s.id === "scalemax") return scalemax(key);
+  if (s.id === "anthropic") return anthropic(key);
+  return openaiStyle(s, key);
+}
 
-/** Detect from a key alone, or from a key plus the service's base URL (any OpenAI-compatible service). */
-export async function detectProvider(key: string, baseUrl?: string | null): Promise<DetectedProvider> {
-  if (baseUrl) {
-    const base = baseUrl.replace(/\/+$/, "");
-    if (/scalemax\.pro/.test(base)) {
-      const s = await scalemax(key);
-      if (s) return s;
-    }
+/**
+ * Detect from a key. `service` is the one the user picked (ScaleMax by default); a key whose prefix clearly belongs to
+ * another service is sent there instead. A custom `baseUrl` checks any OpenAI-compatible service.
+ */
+export async function detectProvider(key: string, opts: { service?: string; baseUrl?: string | null } = {}): Promise<DetectedProvider> {
+  const picked = LLM_SERVICES.find((s) => s.id === (opts.service ?? "scalemax"));
+  const byPrefix = llmServiceForKey(key);
+  const tried: LlmService[] = [];
+  const attempt = async (s: LlmService | undefined) => {
+    if (!s || tried.includes(s)) return null;
+    tried.push(s);
+    const found = await tryService(s, key);
+    if (found && s !== picked) found.notes.unshift(`This is a ${s.name} key, so it was set up for ${s.name}.`);
+    return found;
+  };
+  if (opts.baseUrl) {
+    const base = opts.baseUrl.replace(/\/+$/, "");
     const host = new URL(base).hostname.replace(/^api\./, "").split(".")[0] ?? "API";
-    const name = host.charAt(0).toUpperCase() + host.slice(1);
-    const found = (await openaiStyle(name, base, key)) ?? (base.endsWith("/v1") ? null : await openaiStyle(name, `${base}/v1`, key));
+    const custom: LlmService = { id: "custom", name: host.charAt(0).toUpperCase() + host.slice(1), kind: "openai_compatible", baseUrl: base, keyUrl: "", blurb: "" };
+    const found = (await openaiStyle(custom, key)) ?? (base.endsWith("/v1") ? null : await openaiStyle(custom, key, `${base}/v1`));
     if (found) return found;
   } else {
-    for (const [re, fn] of BY_PREFIX) {
-      if (!re.test(key)) continue;
-      const found = await fn(key);
-      if (found) return found;
-    }
-    // Anything else: ScaleMax first (the default), then OpenAI for plain sk- keys.
-    const s = await scalemax(key);
-    if (s) return s;
-    if (/^sk-/.test(key)) {
-      const o = await openaiStyle("OpenAI", "https://api.openai.com/v1", key);
-      if (o) return o;
-    }
+    const found =
+      (await attempt(byPrefix)) ??
+      (await attempt(picked)) ??
+      (await attempt(LLM_SERVICES[0])) ?? // ScaleMax, the default
+      (/^sk-[A-Za-z0-9_-]{20,}$/.test(key) ? await attempt(LLM_SERVICES.find((s) => s.id === "openai")) : null);
+    if (found) return found;
   }
+  const name = picked?.name ?? "ScaleMax";
   return {
-    service: baseUrl ? "Unknown" : "ScaleMax",
-    label: "ScaleMax",
+    service: name,
+    label: name,
     keyOk: false,
     keyType: null,
     balance: null,
     models: [],
     recommended: null,
-    notes: [baseUrl ? "That key didn't work at that address." : "That key wasn't accepted by ScaleMax or any service we know. Check it was copied in full, or pick another Type above."],
+    notes: [`${name} didn't accept that key${byPrefix && byPrefix !== picked ? ` (nor ${byPrefix.name}, whose keys look like this)` : ""}. Check it was copied in full, or pick another service.`],
   };
 }

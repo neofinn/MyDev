@@ -5,7 +5,7 @@ import { db, schema } from "./db";
 import { env } from "./env";
 import { hintFor, open, parseMasterKey, seal } from "./crypto";
 
-export type SecretKind = "provider_api_key" | "github_token" | "mcp_token" | "gateway_secret" | "api_key";
+export type SecretKind = "provider_api_key" | "github_token" | "mcp_token" | "mcp_oauth" | "gateway_secret" | "api_key";
 
 let cachedKey: Buffer | null = null;
 function masterKey() {

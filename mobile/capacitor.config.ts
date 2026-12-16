@@ -14,8 +14,9 @@ const config: CapacitorConfig = {
   server: {
     url,
     cleartext: false,
-    // Stay inside the app for the server and GitHub sign-in; other links open in the browser.
-    allowNavigation: [new URL(url).hostname, "github.com"],
+    // Sign-in pages (GitHub, MCP servers such as Notion or Linear) must open inside the app so they return to the
+    // signed-in session.
+    allowNavigation: ["*"],
     errorPath: "offline.html",
   },
   backgroundColor: "#09090b",

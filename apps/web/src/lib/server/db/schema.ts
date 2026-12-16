@@ -94,6 +94,10 @@ export const mcpConnectors = pgTable("mcp_connectors", {
   name: text("name").notNull(),
   url: text("url").notNull(),
   secretId: uuid("secret_id").references(() => secrets.id, { onDelete: "set null" }),
+  /** token: optional bearer token in secretId. oauth: secretId holds the encrypted OAuth state (client, tokens). */
+  authType: text("auth_type").$type<"token" | "oauth">().notNull().default("token"),
+  /** Random state of a sign-in in progress; the OAuth callback finds the connector by it. */
+  oauthState: text("oauth_state"),
   enabled: boolean("enabled").notNull().default(true),
   /** Run tools the server marks readOnlyHint without asking. Writes always need approval. */
   autoApproveReads: boolean("auto_approve_reads").notNull().default(true),
