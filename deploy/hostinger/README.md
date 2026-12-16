@@ -1,4 +1,6 @@
-# Deploy RelayDock on a Hostinger VPS
+# Deploy RelayDock on a VPS (XiteNodes, Hostinger, or any Ubuntu VPS)
+
+The scripts in this folder work on any Ubuntu 22.04/24.04 VPS with root access. The steps below name Hostinger's panel; on **XiteNodes**, pick an Ubuntu 24.04 VPS with at least 4 GB RAM, open its **console** in the XiteNodes panel (or SSH in), point your domain's A record at its IP, and run the same one-command install from section 2.
 
 Everything runs in **separate containers** on one VPS:
 
@@ -83,6 +85,27 @@ For nginx use `proxy_pass http://127.0.0.1:3100;` with `proxy_buffering off;`. Y
 | Database backup | `./backup.sh` → `backups/*.sql.gz` |
 | Restore | `gunzip -c backups/FILE.sql.gz \| docker compose exec -T db psql -U relaydock relaydock` |
 | Stop / start | `docker compose stop` / `docker compose up -d` |
+| Technician report | `./technician.sh status` |
+| Remove RelayDock from this server | `sudo ./uninstall.sh` (see below) |
+
+### The technician
+
+`install.sh` sets up `relaydock-technician.timer`, which runs `technician.sh` every 5 minutes, like Kokal CRM's
+technician. On its own it starts any RelayDock service that has stopped, restarts the web app when its health check
+keeps failing, reloads Caddy (at most hourly) when the app answers but HTTPS doesn't, frees disk (old images and build
+cache only) when under 2 GB is free, and takes a database backup every 24 hours (keeps the newest 14). It also
+reports a certificate that runs out within 14 days. It never touches `.env`, data volumes, other apps or the Caddyfile.
+Report: `/var/lib/relaydock/technician.json`; log: `/var/lib/relaydock/technician.log`.
+
+### Moving to another server
+
+1. On the new server, run the one-command install (section 2), after pointing the domain's A record at it.
+2. Optional: copy your data. On the old server, run `./backup.sh`. Copy that file and `.env` (same `RELAYDOCK_MASTER_KEY`) to the new
+   server, then restore the database with the Restore command above.
+3. On the old server: `cd /opt/relaydock && git pull && sudo deploy/hostinger/uninstall.sh --yes`. It writes a final
+   database backup to `/root`. Then it removes RelayDock's containers, volumes, images, project environments and technician timer,
+   and the site block `install.sh` added to an existing Caddy (backed up, rolled back if Caddy rejects it).
+   Last, it deletes `/opt/relaydock`. Other apps on the server are not touched.
 
 **Back up `.env` somewhere safe.** `RELAYDOCK_MASTER_KEY` encrypts every stored API key and token; without it they can't be recovered.
 

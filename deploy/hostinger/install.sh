@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot installer for a Hostinger VPS (Ubuntu 22.04/24.04, ideally the "Ubuntu with Docker" template).
+# One-shot installer for an Ubuntu 22.04/24.04 VPS (XiteNodes, Hostinger, or any other provider).
 # Run from deploy/hostinger:   sudo ./install.sh
 #
 # Unattended:  sudo ./install.sh --domain relay.example.com --yes
@@ -70,7 +70,7 @@ PUBLIC_IP=$(curl -fsS4 -m 10 https://api.ipify.org || true)
 DNS_IP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)
 if [ -n "$PUBLIC_IP" ] && [ "$DNS_IP" != "$PUBLIC_IP" ]; then
   warn "${DOMAIN} resolves to '${DNS_IP:-nothing}', this VPS is ${PUBLIC_IP}."
-  warn "Add an A record in Hostinger DNS, otherwise HTTPS certificates will fail."
+  warn "Point an A record for ${DOMAIN} at ${PUBLIC_IP} in your DNS, otherwise HTTPS certificates will fail."
   confirm "Continue anyway?" || exit 1
 fi
 
@@ -88,6 +88,30 @@ for _ in $(seq 1 60); do
   sleep 3
 done
 docker compose ps
+
+# The technician: a systemd timer that runs technician.sh every 5 minutes (restarts, HTTPS, disk, backups).
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  say "Installing the RelayDock technician (every 5 minutes)"
+  cat > /etc/systemd/system/relaydock-technician.service <<UNIT
+[Unit]
+Description=RelayDock technician (health checks, restarts, backups)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=$(pwd)/technician.sh
+UNIT
+  cat > /etc/systemd/system/relaydock-technician.timer <<UNIT
+[Unit]
+Description=Run the RelayDock technician every 5 minutes
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload && systemctl enable --now relaydock-technician.timer >/dev/null 2>&1 \
+    && echo "  Enabled. See what it did with: ./technician.sh status"
+fi
 
 # ---------------------------------------------------------------------------------------------
 # Behind an existing web server: route ${DOMAIN} to RelayDock.
