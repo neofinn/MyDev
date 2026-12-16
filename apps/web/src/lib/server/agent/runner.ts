@@ -56,7 +56,7 @@ async function loadHistory(threadId: string) {
 }
 
 function systemPrompt(opts: {
-  project: { name: string; repoUrl: string | null; repoDir: string | null } | null;
+  project: { name: string; repoUrl: string | null; repoDir: string | null; image: string | null } | null;
   github: boolean;
   mcp: string[];
   apis: Array<{ name: string; description: string }>;
@@ -93,6 +93,11 @@ function systemPrompt(opts: {
       `Active project: "${opts.project.name}". It has an isolated Docker environment; the workspace is /workspace (paths are relative to it).`,
       opts.project.repoUrl ? `Repository: ${opts.project.repoUrl} cloned at /workspace/${opts.project.repoDir ?? ""}.` : "No repository cloned yet.",
     );
+    if (opts.project.image?.includes("workspace-mobile"))
+      lines.push(
+        "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Read /opt/relaydock/MOBILE.md before starting.",
+        "Android APKs build right here (Capacitor or Expo prebuild + ./gradlew assembleDebug). iOS can only be compiled on macOS: prepare the ios/ project here, then build it with a GitHub Actions macos job or `eas build -p ios`, and tell the user so.",
+      );
   } else if (!opts.server) {
     lines.push("", "No project environment is attached to this chat, so file and command tools are unavailable. Suggest creating a project if the user needs one.");
   }
@@ -160,7 +165,7 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
     provider,
     tools: new Map(specs.map((s) => [s.name, s])),
     system: systemPrompt({
-      project: project ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir } : null,
+      project: project ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir, image: project.image } : null,
       github: !!ghToken,
       mcp: mcp.connections.map((c) => c.connectorName),
       apis: apis.map((a) => ({ name: a.name, description: a.description })),

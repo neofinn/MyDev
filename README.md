@@ -16,13 +16,18 @@ An installable iPhone PWA for an AI coding and workspace assistant. Bring your o
 |---|---|
 | `apps/web` | Next.js 16 + TypeScript PWA **and** the backend API gateway (route handlers), agent runner, Postgres schema (Drizzle) |
 | `apps/env-gateway` | Docker Environment Gateway for the VPS: creates/starts/stops/destroys per-project containers, streams command output, reads/writes files, clones repos |
-| `apps/env-gateway/workspace-image` | Default environment image (Node 22, git, Python, build tools, ripgrep) running as uid 1000 |
+| `apps/env-gateway/workspace-image` | Environment images, running as uid 1000: `workspace` (Node 22, git, Python, build tools, ripgrep) and `mobile` (adds Node 24, JDK 21, Android SDK, Capacitor and Expo CLIs) |
+| `mobile` | RelayDock as native Android and iOS apps (Capacitor shell that opens your server) |
 | `packages/shared` | Wire protocol (zod schemas), HMAC request signing, workspace path guard |
 | `deploy/hostinger` | One-VPS deployment with separate containers (Caddy, web, Postgres, env gateway) + installer |
 | `deploy/vps` | Gateway-only compose file + Caddyfile for split deployments |
 
 ## Features
 
+- **Model providers in one step**: pick a service (ScaleMax is the default; also Anthropic, OpenAI, Google Gemini, xAI, OpenRouter, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Perplexity, Moonshot, Qwen, Z.ai, MiniMax, Cohere, NVIDIA, Hugging Face, SambaNova) and paste the key. RelayDock checks the key, lists the models it can call and picks the protocol (for ScaleMax: credit or token-pack endpoint, native Anthropic Messages for Claude models, OpenAI-compatible for the rest). A key from another service is recognised by its prefix.
+- **Popular MCP servers, one tap** (Settings → MCP connectors): 46 remote servers in six groups — e.g. GitHub, Sentry, Linear, Vercel, Context7, DeepWiki, Notion, Atlassian, Supabase, Neon, Stripe, Figma. Servers with OAuth sign in through their own page (MCP authorization: dynamic client registration, PKCE, refresh tokens; tokens stored encrypted), others need no sign-in or take a token. Any other server can still be added by URL, with a token or OAuth.
+- **Smart API detection** (Settings → APIs): paste a link (website, docs page or API URL) and optionally a key; RelayDock finds the OpenAPI spec or llms.txt, the base URL, how the key is sent, whether it's a model gateway, and checks the key.
+- **Phone apps**: projects of kind *Phone apps* run in the `mobile` image (turn it on with `deploy/hostinger/enable-mobile.sh`, or ask the technician). Android APKs build right in the environment; iOS projects are prepared there and compiled on macOS (GitHub Actions or `eas build`), because Apple only allows that on a Mac. RelayDock itself also ships as Android/iOS apps (`mobile/`, built by the *Phone apps* workflow).
 - **Models**: Anthropic Messages API (default `claude-opus-5-5`, adaptive thinking with summarized reasoning, effort setting, prompt caching, server-side refusal fallbacks) or any OpenAI-compatible Chat Completions URL + key + model (OpenAI, OpenRouter, Groq, vLLM, Ollama, ...). Keys are tested by listing models, so no tokens are spent.
 - **Streaming chat** with live text, reasoning, tool activity cards and command logs. Runs execute server-side, detached from the HTTP connection: if iOS suspends the PWA, reopening it replays the current turn (EventSource auto-reconnect).
 - **Tools**: `list_files`, `read_file`, `write_file`, `edit_file`, `run_command`, `git_clone`, `git_push`, GitHub (`list_repos`, `read_file`, `create_pull_request`, `create_issue`) and every tool of your enabled **remote MCP connectors** (Streamable HTTP, SSE fallback).

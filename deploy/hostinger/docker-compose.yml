@@ -91,7 +91,7 @@ services:
     environment:
       RD_GATEWAY_SECRET: ${RD_GATEWAY_SECRET:?set RD_GATEWAY_SECRET in .env}
       RD_DEFAULT_IMAGE: relaydock/workspace:latest
-      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest}
+      RD_ALLOWED_IMAGES: ${RD_ALLOWED_IMAGES:-relaydock/workspace:latest,relaydock/workspace-mobile:latest}
       RD_MAX_ENVIRONMENTS: ${RD_MAX_ENVIRONMENTS:-10}
       RD_DEFAULT_CPUS: ${RD_DEFAULT_CPUS:-1}
       RD_DEFAULT_MEMORY_MB: ${RD_DEFAULT_MEMORY_MB:-2048}
@@ -108,7 +108,20 @@ services:
   workspace-image:
     build:
       context: ../../apps/env-gateway/workspace-image
+      target: workspace
     image: relaydock/workspace:latest
+    entrypoint: ["true"]
+    restart: "no"
+    network_mode: none
+
+  # Optional (profile "mobile", turn on with ./enable-mobile.sh): environment image with the Android SDK, JDK 21,
+  # Node 24, Capacitor and Expo CLIs, for projects that build Android/iOS apps. About 4 GB.
+  workspace-mobile-image:
+    profiles: [mobile]
+    build:
+      context: ../../apps/env-gateway/workspace-image
+      target: mobile
+    image: relaydock/workspace-mobile:latest
     entrypoint: ["true"]
     restart: "no"
     network_mode: none

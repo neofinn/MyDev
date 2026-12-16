@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { api } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorText, Field, Header, Input, Page } from "@/components/ui";
 import { ApiConnections } from "@/components/ApiConnections";
+import { LLM_SERVICES, type LlmService } from "@/lib/catalog";
+import { McpCatalog } from "@/components/McpCatalog";
 
 interface Provider { id: string; kind: string; label: string; baseUrl: string | null; model: string; isDefault: boolean; keyHint: string | null; options: Record<string, unknown> }
-interface Connector { id: string; name: string; url: string; enabled: boolean; autoApproveReads: boolean; tokenHint: string | null }
+interface Connector { id: string; name: string; url: string; enabled: boolean; autoApproveReads: boolean; tokenHint: string | null; authType: "token" | "oauth"; signedIn: boolean }
 interface Gateway { id: string; label: string; url: string; technicianMode: "off" | "ask" | "auto" }
 interface Github { connected: boolean; login: string | null; method: string | null; oauthAvailable: boolean }
 
@@ -24,14 +26,117 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 const select = "min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3";
 
-const PROVIDER_PRESETS: Record<string, { kind: "anthropic" | "openai_compatible"; label: string; baseUrl: string; model: string }> = {
-  "Anthropic (Claude)": { kind: "anthropic", label: "Claude", baseUrl: "", model: "claude-opus-5-5" },
-  "ScaleMax · Claude (Anthropic-compatible)": { kind: "anthropic", label: "ScaleMax Claude", baseUrl: "https://api.scalemax.pro", model: "claude-opus-5-5[1m]" },
-  "ScaleMax · any model (OpenAI-compatible)": { kind: "openai_compatible", label: "ScaleMax", baseUrl: "https://api.scalemax.pro/v1", model: "gpt-5.6-sol" },
-};
+interface DetectedProvider {
+  service: string;
+  label: string;
+  keyOk: boolean;
+  keyType: string | null;
+  balance: string | null;
+  models: Array<{ id: string; kind: "anthropic" | "openai_compatible"; baseUrl: string | null }>;
+  recommended: string | null;
+  notes: string[];
+}
+
+/** ScaleMax (the default): paste the key and everything else is worked out — service, endpoint, protocol and models. */
+function QuickProvider({ service, onDone }: { service: LlmService; onDone: () => void }) {
+  const [apiKey, setApiKey] = useState("");
+  const [found, setFound] = useState<DetectedProvider | null>(null);
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState<"detect" | "save" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const detect = useCallback(async (key: string) => {
+    setErr(null);
+    setBusy("detect");
+    try {
+      const d = await api<DetectedProvider>("/api/providers/detect", { body: { apiKey: key, service: service.id } });
+      setFound(d);
+      setModel(d.recommended ?? "");
+      return d;
+    } catch (e) {
+      setErr((e as Error).message);
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  // Detect as soon as a whole key is pasted.
+  useEffect(() => {
+    const key = apiKey.trim();
+    setFound(null);
+    if (key.length < 16) return;
+    const t = setTimeout(() => void detect(key), 500);
+    return () => clearTimeout(t);
+  }, [apiKey, detect, service.id]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const d = found ?? (await detect(apiKey.trim()));
+    if (!d) return;
+    if (!d.keyOk) return setErr(d.notes[0] ?? "That key didn't work");
+    const m = d.models.find((x) => x.id === (model || d.recommended));
+    if (!m) return setErr("Pick a model");
+    setBusy("save");
+    try {
+      await api("/api/providers", {
+        body: {
+          kind: m.kind,
+          label: `${d.label} · ${m.id}`.slice(0, 80),
+          model: m.id,
+          baseUrl: m.baseUrl,
+          apiKey: apiKey.trim(),
+          options: m.kind === "anthropic" ? { effort: "high" } : {},
+        },
+      });
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <p className="text-xs text-zinc-400">
+        {service.blurb}.{" "}
+        <a className="text-sky-400 underline" href={service.keyUrl} target="_blank" rel="noreferrer">Get a {service.name} key</a>
+      </p>
+      <Field label="API key" hint="Paste the key; the endpoint, models and protocol are detected. Keys from other services are recognised too.">
+        <Input type="password" required value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" placeholder="Paste key" />
+      </Field>
+      {busy === "detect" && <p className="text-sm text-zinc-400">Checking the key…</p>}
+      {found && (
+        <div className="space-y-2 rounded-xl border border-white/10 p-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2">
+            <b>{found.service}</b>
+            <Badge tone={found.keyOk ? "green" : "red"}>{found.keyOk ? "key works" : "key not accepted"}</Badge>
+            {found.keyType && <span className="text-xs text-zinc-400">{found.keyType}</span>}
+          </p>
+          {found.balance && <p className="text-xs text-zinc-400">{found.balance}</p>}
+          {found.notes.map((n) => <p key={n} className="text-xs text-zinc-400">{n}</p>)}
+          {found.models.length > 0 && (
+            <Field label={`Model (${found.models.length} available)`}>
+              <select className={select} value={model} onChange={(e) => setModel(e.target.value)}>
+                {found.models.map((m) => <option key={m.id} value={m.id}>{m.id}{m.id === found.recommended ? " (recommended)" : ""}</option>)}
+              </select>
+            </Field>
+          )}
+        </div>
+      )}
+      <ErrorText>{err}</ErrorText>
+      <Button type="submit" className="w-full" disabled={!!busy || (found !== null && !found.keyOk)}>
+        {busy === "save" ? "Saving…" : "Save provider"}
+      </Button>
+    </form>
+  );
+}
 
 function ProviderForm({ onDone }: { onDone: () => void }) {
-  const [kind, setKind] = useState<"anthropic" | "openai_compatible">("anthropic");
+  const [mode, setMode] = useState<string>("scalemax");
+  const service = LLM_SERVICES.find((x) => x.id === mode);
+  const kind = mode === "manual_anthropic" ? "anthropic" : "openai_compatible";
   const [label, setLabel] = useState("Claude");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("claude-opus-5-5");
@@ -61,60 +166,52 @@ function ProviderForm({ onDone }: { onDone: () => void }) {
 
   return (
     <Card>
-      <form onSubmit={submit} className="space-y-3">
-        <Field label="Start from" hint="ScaleMax: one prepaid key for Claude, GPT, Gemini and more (scalemax.pro)">
+      <div className="space-y-3">
+        <Field label="Service">
           <select
             className={select}
-            defaultValue=""
+            value={mode}
             onChange={(e) => {
-              const p = PROVIDER_PRESETS[e.target.value];
-              if (!p) return;
-              setKind(p.kind);
-              setLabel(p.label);
-              setBaseUrl(p.baseUrl);
-              setModel(p.model);
+              const k = e.target.value;
+              setMode(k);
+              setLabel(k === "manual_anthropic" ? "Claude-compatible" : "OpenAI-compatible");
+              setModel(k === "manual_anthropic" ? "claude-opus-5-5" : "");
             }}
           >
-            <option value="">Choose a preset (optional)</option>
-            {Object.keys(PROVIDER_PRESETS).map((k) => <option key={k}>{k}</option>)}
+            {LLM_SERVICES.map((x) => (
+              <option key={x.id} value={x.id}>{x.id === "scalemax" ? `${x.name} (default)` : x.name}</option>
+            ))}
+            <option value="manual_openai">Other OpenAI-compatible API (enter URL and model)</option>
+            <option value="manual_anthropic">Other Anthropic-compatible API (enter URL and model)</option>
           </select>
         </Field>
-        <Field label="Type">
-          <select
-            className={select}
-            value={kind}
-            onChange={(e) => {
-              const k = e.target.value as typeof kind;
-              setKind(k);
-              setLabel(k === "anthropic" ? "Claude" : "OpenAI-compatible");
-              setModel(k === "anthropic" ? "claude-opus-5-5" : "");
-            }}
-          >
-            <option value="anthropic">Anthropic Messages API</option>
-            <option value="openai_compatible">OpenAI-compatible API</option>
-          </select>
-        </Field>
-        <Field label="Label"><Input required value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
-        <Field
-          label={kind === "anthropic" ? "Base URL (optional)" : "Base URL"}
-          hint={kind === "anthropic" ? "Leave empty for api.anthropic.com" : "e.g. https://api.openai.com/v1 or https://openrouter.ai/api/v1"}
-        >
-          <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required={kind !== "anthropic"} type="url" autoCapitalize="off" />
-        </Field>
-        <Field label="Model"><Input required value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" autoCorrect="off" /></Field>
-        <Field label="API key" hint="Encrypted on the server; never sent back to this device.">
-          <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} required={kind === "anthropic"} autoComplete="off" />
-        </Field>
-        {kind === "anthropic" && (
-          <Field label="Effort">
-            <select className={select} value={effort} onChange={(e) => setEffort(e.target.value)}>
-              {["low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}
-            </select>
-          </Field>
+        {service ? (
+          <QuickProvider key={service.id} service={service} onDone={onDone} />
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <Field label="Label"><Input required value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
+            <Field
+              label={kind === "anthropic" ? "Base URL (optional)" : "Base URL"}
+              hint={kind === "anthropic" ? "Leave empty for api.anthropic.com" : "e.g. https://api.openai.com/v1 or https://openrouter.ai/api/v1"}
+            >
+              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required={kind !== "anthropic"} type="url" autoCapitalize="off" />
+            </Field>
+            <Field label="Model"><Input required value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" autoCorrect="off" /></Field>
+            <Field label="API key" hint="Encrypted on the server; never sent back to this device.">
+              <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} required={kind === "anthropic"} autoComplete="off" />
+            </Field>
+            {kind === "anthropic" && (
+              <Field label="Effort">
+                <select className={select} value={effort} onChange={(e) => setEffort(e.target.value)}>
+                  {["low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}
+                </select>
+              </Field>
+            )}
+            <ErrorText>{err}</ErrorText>
+            <Button type="submit" className="w-full">Save provider</Button>
+          </form>
         )}
-        <ErrorText>{err}</ErrorText>
-        <Button type="submit" className="w-full">Save provider</Button>
-      </form>
+      </div>
     </Card>
   );
 }
@@ -129,7 +226,16 @@ export default function Settings() {
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const [pat, setPat] = useState("");
-  const [mcp, setMcp] = useState({ name: "", url: "", token: "" });
+  const [mcpNote, setMcpNote] = useState<string | null>(null);
+  // Back from an MCP sign-in page: /settings?mcp=connected:Name | denied:… | error:…
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("mcp");
+    if (!v) return;
+    const [kind, ...rest] = v.split(":");
+    const text = rest.join(":");
+    setMcpNote(kind === "connected" ? `✓ ${text} connected. Its tools are now available in chats.` : kind === "denied" ? `Sign-in was cancelled (${text}).` : `Sign-in failed: ${text}`);
+    window.history.replaceState(null, "", "/settings#mcp");
+  }, []);
   const [gw, setGw] = useState({ label: "My VPS", url: "", secret: "" });
 
   const load = useCallback(async () => {
@@ -258,21 +364,14 @@ export default function Settings() {
           ))}
         </Section>
 
-        <Section title="MCP connectors" action={<Button variant="ghost" className="min-h-8 px-2 text-[14px]" onClick={() => setAdding(adding === "mcp" ? null : "mcp")}>{adding === "mcp" ? "Cancel" : "Add"}</Button>}>
-          {adding === "mcp" && (
-            <Card>
-              <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void act("mcp", () => api("/api/mcp", { body: { ...mcp, token: mcp.token || undefined } }))().then(() => { setAdding(null); setMcp({ name: "", url: "", token: "" }); }); }}>
-                <Field label="Name"><Input required value={mcp.name} onChange={(e) => setMcp({ ...mcp, name: e.target.value })} placeholder="linear" /></Field>
-                <Field label="Server URL" hint="Remote MCP server (Streamable HTTP or SSE)."><Input type="url" required value={mcp.url} onChange={(e) => setMcp({ ...mcp, url: e.target.value })} placeholder="https://mcp.example.com/mcp" autoCapitalize="off" /></Field>
-                <Field label="Bearer token (optional)"><Input type="password" value={mcp.token} onChange={(e) => setMcp({ ...mcp, token: e.target.value })} autoComplete="off" /></Field>
-                <Button type="submit" className="w-full">Save connector</Button>
-              </form>
-            </Card>
-          )}
+        <Section title="MCP connectors" action={<Button variant="ghost" className="min-h-8 px-2 text-[14px]" onClick={() => setAdding(adding === "mcp" ? null : "mcp")}>{adding === "mcp" ? "Done" : "Add"}</Button>}>
+          {mcpNote && <p className="px-1 text-[13px] text-zinc-300">{mcpNote}</p>}
+          {(adding === "mcp" || connectors.length === 0) && <McpCatalog added={connectors.map((c) => c.url)} onDone={() => { setAdding(null); void load(); }} />}
           {connectors.map((c) => (
             <Card key={c.id} className="space-y-2">
               <div className="flex items-center gap-2">
                 <p className="flex-1 font-medium">{c.name}</p>
+                {c.authType === "oauth" && <Badge tone={c.signedIn ? "sky" : "amber"}>{c.signedIn ? "signed in" : "not signed in"}</Badge>}
                 <Badge tone={c.enabled ? "green" : "zinc"}>{c.enabled ? "on" : "off"}</Badge>
               </div>
               <p className="break-all text-[13px] text-zinc-400">{c.url}</p>
@@ -286,6 +385,12 @@ export default function Settings() {
                   const t = r as { ok: boolean; error?: string; tools?: Array<{ name: string; readOnly: boolean; destructive: boolean }> };
                   return t.ok ? `✓ ${t.tools?.length} tools: ${t.tools?.map((x) => `${x.name}${x.readOnly ? " (read)" : x.destructive ? " (destructive)" : ""}`).join(", ")}` : `✗ ${t.error}`;
                 })}>Test</Button>
+                {c.authType === "oauth" && (
+                  <Button variant={c.signedIn ? "subtle" : "primary"} className="min-h-9 text-[13px]" onClick={act(c.id, async () => {
+                    const r = await api<{ authorizeUrl: string | null }>(`/api/mcp/${c.id}/oauth`, { body: {} });
+                    if (r.authorizeUrl) window.location.href = r.authorizeUrl;
+                  }, () => "Still signed in.")}>{c.signedIn ? "Sign in again" : "Sign in"}</Button>
+                )}
                 <Button variant="subtle" className="min-h-9 text-[13px]" onClick={act(c.id, () => api(`/api/mcp/${c.id}`, { method: "PATCH", body: { enabled: !c.enabled } }))}>{c.enabled ? "Disable" : "Enable"}</Button>
                 <Button variant="subtle" className="min-h-9 text-[13px] text-red-300" onClick={act(c.id, () => api(`/api/mcp/${c.id}`, { method: "DELETE" }))}>Remove</Button>
               </div>
