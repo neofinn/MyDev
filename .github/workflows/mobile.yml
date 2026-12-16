@@ -1,0 +1,68 @@
+name: Phone apps
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "RelayDock server the app opens"
+        default: "https://mydev.kokalscm.tech"
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/mobile.yml"]
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/mobile.yml"]
+
+env:
+  RELAYDOCK_URL: ${{ inputs.server_url || 'https://mydev.kokalscm.tech' }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npx cap sync android
+      - name: Build the APK (debug, installable straight onto a phone)
+        run: cd android && ./gradlew assembleDebug --no-daemon
+      - name: Signed release build (only when the signing secrets are set)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "No signing secrets: skipping the Play Store build."; exit 0; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export RD_KEYSTORE="$RUNNER_TEMP/release.jks"
+          cd android && ./gradlew assembleRelease bundleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relaydock-android
+          path: |
+            mobile/android/app/build/outputs/apk/**/*.apk
+            mobile/android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+
+  ios:
+    # macOS minutes cost more: build on manual runs and on changes to the app only.
+    runs-on: macos-latest
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Compile for the iOS simulator (no Apple account needed)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package the simulator app
+        run: cd build/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/relaydock-ios-simulator.zip" App.app
+      - uses: actions/upload-artifact@v4
+        with: { name: relaydock-ios-simulator, path: relaydock-ios-simulator.zip }

@@ -24,14 +24,112 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 const select = "min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3";
 
-const PROVIDER_PRESETS: Record<string, { kind: "anthropic" | "openai_compatible"; label: string; baseUrl: string; model: string }> = {
-  "Anthropic (Claude)": { kind: "anthropic", label: "Claude", baseUrl: "", model: "claude-opus-5-5" },
-  "ScaleMax · Claude (Anthropic-compatible)": { kind: "anthropic", label: "ScaleMax Claude", baseUrl: "https://api.scalemax.pro", model: "claude-opus-5-5[1m]" },
-  "ScaleMax · any model (OpenAI-compatible)": { kind: "openai_compatible", label: "ScaleMax", baseUrl: "https://api.scalemax.pro/v1", model: "gpt-5.6-sol" },
-};
+interface DetectedProvider {
+  service: string;
+  label: string;
+  keyOk: boolean;
+  keyType: string | null;
+  balance: string | null;
+  models: Array<{ id: string; kind: "anthropic" | "openai_compatible"; baseUrl: string | null }>;
+  recommended: string | null;
+  notes: string[];
+}
+
+/** ScaleMax (the default): paste the key and everything else is worked out — service, endpoint, protocol and models. */
+function QuickProvider({ onDone }: { onDone: () => void }) {
+  const [apiKey, setApiKey] = useState("");
+  const [found, setFound] = useState<DetectedProvider | null>(null);
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState<"detect" | "save" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const detect = useCallback(async (key: string) => {
+    setErr(null);
+    setBusy("detect");
+    try {
+      const d = await api<DetectedProvider>("/api/providers/detect", { body: { apiKey: key } });
+      setFound(d);
+      setModel(d.recommended ?? "");
+      return d;
+    } catch (e) {
+      setErr((e as Error).message);
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  // Detect as soon as a whole key is pasted.
+  useEffect(() => {
+    const key = apiKey.trim();
+    setFound(null);
+    if (key.length < 16) return;
+    const t = setTimeout(() => void detect(key), 500);
+    return () => clearTimeout(t);
+  }, [apiKey, detect]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const d = found ?? (await detect(apiKey.trim()));
+    if (!d) return;
+    if (!d.keyOk) return setErr(d.notes[0] ?? "That key didn't work");
+    const m = d.models.find((x) => x.id === (model || d.recommended));
+    if (!m) return setErr("Pick a model");
+    setBusy("save");
+    try {
+      await api("/api/providers", {
+        body: {
+          kind: m.kind,
+          label: `${d.label} · ${m.id}`.slice(0, 80),
+          model: m.id,
+          baseUrl: m.baseUrl,
+          apiKey: apiKey.trim(),
+          options: m.kind === "anthropic" ? { effort: "high" } : {},
+        },
+      });
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <Field label="API key" hint="Paste your ScaleMax key — or a Claude, OpenAI, OpenRouter, Groq or xAI key. The rest is detected.">
+        <Input type="password" required value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" placeholder="Paste key" />
+      </Field>
+      {busy === "detect" && <p className="text-sm text-zinc-400">Checking the key…</p>}
+      {found && (
+        <div className="space-y-2 rounded-xl border border-white/10 p-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2">
+            <b>{found.service}</b>
+            <Badge tone={found.keyOk ? "green" : "red"}>{found.keyOk ? "key works" : "key not accepted"}</Badge>
+            {found.keyType && <span className="text-xs text-zinc-400">{found.keyType}</span>}
+          </p>
+          {found.balance && <p className="text-xs text-zinc-400">{found.balance}</p>}
+          {found.notes.map((n) => <p key={n} className="text-xs text-zinc-400">{n}</p>)}
+          {found.models.length > 0 && (
+            <Field label={`Model (${found.models.length} available)`}>
+              <select className={select} value={model} onChange={(e) => setModel(e.target.value)}>
+                {found.models.map((m) => <option key={m.id} value={m.id}>{m.id}{m.id === found.recommended ? " (recommended)" : ""}</option>)}
+              </select>
+            </Field>
+          )}
+        </div>
+      )}
+      <ErrorText>{err}</ErrorText>
+      <Button type="submit" className="w-full" disabled={!!busy || (found !== null && !found.keyOk)}>
+        {busy === "save" ? "Saving…" : "Save provider"}
+      </Button>
+    </form>
+  );
+}
 
 function ProviderForm({ onDone }: { onDone: () => void }) {
-  const [kind, setKind] = useState<"anthropic" | "openai_compatible">("anthropic");
+  const [mode, setMode] = useState<"scalemax" | "anthropic" | "openai_compatible">("scalemax");
+  const kind = mode === "scalemax" ? "anthropic" : mode;
   const [label, setLabel] = useState("Claude");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("claude-opus-5-5");
@@ -61,60 +159,50 @@ function ProviderForm({ onDone }: { onDone: () => void }) {
 
   return (
     <Card>
-      <form onSubmit={submit} className="space-y-3">
-        <Field label="Start from" hint="ScaleMax: one prepaid key for Claude, GPT, Gemini and more (scalemax.pro)">
-          <select
-            className={select}
-            defaultValue=""
-            onChange={(e) => {
-              const p = PROVIDER_PRESETS[e.target.value];
-              if (!p) return;
-              setKind(p.kind);
-              setLabel(p.label);
-              setBaseUrl(p.baseUrl);
-              setModel(p.model);
-            }}
-          >
-            <option value="">Choose a preset (optional)</option>
-            {Object.keys(PROVIDER_PRESETS).map((k) => <option key={k}>{k}</option>)}
-          </select>
-        </Field>
+      <div className="space-y-3">
         <Field label="Type">
           <select
             className={select}
-            value={kind}
+            value={mode}
             onChange={(e) => {
-              const k = e.target.value as typeof kind;
-              setKind(k);
-              setLabel(k === "anthropic" ? "Claude" : "OpenAI-compatible");
-              setModel(k === "anthropic" ? "claude-opus-5-5" : "");
+              const k = e.target.value as typeof mode;
+              setMode(k);
+              setLabel(k === "openai_compatible" ? "OpenAI-compatible" : "Claude");
+              setModel(k === "openai_compatible" ? "" : "claude-opus-5-5");
             }}
           >
+            <option value="scalemax">ScaleMax — just paste your key</option>
             <option value="anthropic">Anthropic Messages API</option>
             <option value="openai_compatible">OpenAI-compatible API</option>
           </select>
         </Field>
-        <Field label="Label"><Input required value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
-        <Field
-          label={kind === "anthropic" ? "Base URL (optional)" : "Base URL"}
-          hint={kind === "anthropic" ? "Leave empty for api.anthropic.com" : "e.g. https://api.openai.com/v1 or https://openrouter.ai/api/v1"}
-        >
-          <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required={kind !== "anthropic"} type="url" autoCapitalize="off" />
-        </Field>
-        <Field label="Model"><Input required value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" autoCorrect="off" /></Field>
-        <Field label="API key" hint="Encrypted on the server; never sent back to this device.">
-          <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} required={kind === "anthropic"} autoComplete="off" />
-        </Field>
-        {kind === "anthropic" && (
-          <Field label="Effort">
-            <select className={select} value={effort} onChange={(e) => setEffort(e.target.value)}>
-              {["low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}
-            </select>
-          </Field>
+        {mode === "scalemax" ? (
+          <QuickProvider onDone={onDone} />
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <Field label="Label"><Input required value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
+            <Field
+              label={kind === "anthropic" ? "Base URL (optional)" : "Base URL"}
+              hint={kind === "anthropic" ? "Leave empty for api.anthropic.com" : "e.g. https://api.openai.com/v1 or https://openrouter.ai/api/v1"}
+            >
+              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required={kind !== "anthropic"} type="url" autoCapitalize="off" />
+            </Field>
+            <Field label="Model"><Input required value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" autoCorrect="off" /></Field>
+            <Field label="API key" hint="Encrypted on the server; never sent back to this device.">
+              <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} required={kind === "anthropic"} autoComplete="off" />
+            </Field>
+            {kind === "anthropic" && (
+              <Field label="Effort">
+                <select className={select} value={effort} onChange={(e) => setEffort(e.target.value)}>
+                  {["low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}
+                </select>
+              </Field>
+            )}
+            <ErrorText>{err}</ErrorText>
+            <Button type="submit" className="w-full">Save provider</Button>
+          </form>
         )}
-        <ErrorText>{err}</ErrorText>
-        <Button type="submit" className="w-full">Save provider</Button>
-      </form>
+      </div>
     </Card>
   );
 }

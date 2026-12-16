@@ -12,6 +12,12 @@ function stateTone(s: string) {
   return s === "running" ? "green" : s === "error" ? "red" : s === "stopped" ? "amber" : "zinc";
 }
 
+const MOBILE_IMAGE = "relaydock/workspace-mobile:latest";
+const IMAGES = [
+  { value: "", label: "Web, scripts, APIs (standard)" },
+  { value: MOBILE_IMAGE, label: "Phone apps — Android + iOS" },
+];
+
 export default function Projects() {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -65,9 +71,24 @@ export default function Projects() {
                   {gateways.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
                 </select>
               </Field>
-              <Field label="Image" hint="Leave empty for the gateway default. Must be in the gateway's RD_ALLOWED_IMAGES.">
-                <Input value={image} onChange={(e) => setImage(e.target.value)} placeholder="relaydock/workspace:latest" autoCapitalize="off" />
+              <Field label="Kind of project" hint="Phone apps need the mobile image on the server (deploy/hostinger/enable-mobile.sh, or ask the technician).">
+                <select
+                  className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3"
+                  value={IMAGES.some((i) => i.value === image) ? image : "custom"}
+                  onChange={(e) => {
+                    setImage(e.target.value === "custom" ? "relaydock/" : e.target.value);
+                    if (e.target.value === MOBILE_IMAGE && Number(memoryMb) < 4096) setMemoryMb("4096");
+                  }}
+                >
+                  {IMAGES.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
+                  <option value="custom">Other image…</option>
+                </select>
               </Field>
+              {!IMAGES.some((i) => i.value === image) && (
+                <Field label="Image" hint="Must be in the gateway's RD_ALLOWED_IMAGES.">
+                  <Input value={image} onChange={(e) => setImage(e.target.value)} placeholder="relaydock/workspace:latest" autoCapitalize="off" />
+                </Field>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <Field label="CPUs"><Input inputMode="decimal" value={cpus} onChange={(e) => setCpus(e.target.value)} /></Field>
                 <Field label="Memory (MB)"><Input inputMode="numeric" value={memoryMb} onChange={(e) => setMemoryMb(e.target.value)} /></Field>
