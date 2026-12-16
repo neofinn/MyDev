@@ -4,15 +4,16 @@ import { use, useCallback, useEffect, useRef, useState, type FormEvent } from "r
 import type { ExecFrame } from "@relaydock/shared";
 import { api, postStream, timeAgo } from "@/lib/client/api";
 import { CommandLog } from "@/components/CommandLog";
-import { NewChatSheet } from "@/components/NewChatSheet";
+import { Composer, startChat } from "@/components/Composer";
 import { Badge, Button, Card, ErrorText, Field, Header, Input, Page } from "@/components/ui";
 
 interface ProjectData {
-  project: { id: string; name: string; envState: string; envId: string; image: string | null; repoUrl: string | null; repoDir: string | null };
+  project: { id: string; name: string; envState: string; envId: string; image: string | null; repoUrl: string | null; repoDir: string | null; autoApprove: boolean };
   environment: { state: string; image: string; cpus: number | null; memoryMb: number | null } | null;
   gatewayError: string | null;
 }
 interface Run { id: string; command: string; exitCode: number | null; source: string; startedAt: string; output: string }
+interface ChatRow { id: string; title: string; status: string; updatedAt: string }
 interface Repo { fullName: string; cloneUrl: string; private: boolean }
 
 const tone = (s: string) => (s === "running" ? "green" : s === "error" ? "red" : s === "stopped" ? "amber" : "zinc") as "green" | "red" | "amber" | "zinc";
@@ -32,13 +33,15 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const [cloneUrl, setCloneUrl] = useState("");
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [openRun, setOpenRun] = useState<string | null>(null);
-  const [chatSheet, setChatSheet] = useState(false);
+  const [chats, setChats] = useState<ChatRow[]>([]);
+  const [showEnv, setShowEnv] = useState(false);
   const abort = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
     try {
       setD(await api<ProjectData>(`/api/projects/${id}`));
       setRuns((await api<{ runs: Run[] }>(`/api/projects/${id}/runs`)).runs);
+      setChats((await api<{ threads: ChatRow[] }>(`/api/threads?projectId=${id}`)).threads);
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -62,6 +65,16 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       setErr((e as Error).message);
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function setAutoApprove(v: boolean) {
+    setD((x) => x && { ...x, project: { ...x.project, autoApprove: v } });
+    try {
+      await api(`/api/projects/${id}`, { method: "PATCH", body: { autoApprove: v } });
+    } catch (e) {
+      setErr((e as Error).message);
+      void load();
     }
   }
 
@@ -110,17 +123,77 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
     setCmd("");
   }
 
-  if (!d) return <Page><Header back="/projects" title="…" /><ErrorText>{err}</ErrorText></Page>;
+  if (!d) return <Page><Header title="…" /><ErrorText>{err}</ErrorText></Page>;
   const { project } = d;
   const state = project.envState;
   const suggestions = repos?.filter((r) => cloneUrl && r.fullName.toLowerCase().includes(cloneUrl.toLowerCase()) && !cloneUrl.startsWith("https://")).slice(0, 5);
 
   return (
     <Page>
-      <Header back="/projects" title={project.name} right={<><Button variant="ghost" className="px-2" onClick={() => router.push(`/terminal?project=${id}&back=${encodeURIComponent(`/projects/${id}`)}`)}>Terminal</Button><Button variant="ghost" className="px-2" onClick={() => setChatSheet(true)}>Chat</Button></>} />
+      <Header title={project.name} right={<Button variant="ghost" className="px-2" onClick={() => router.push(`/terminal?project=${id}&back=${encodeURIComponent(`/projects/${id}`)}`)}>Terminal</Button>} />
       <div className="space-y-3 p-3">
         <ErrorText>{err}</ErrorText>
         {d.gatewayError && <ErrorText>{d.gatewayError}</ErrorText>}
+
+        <div className="pt-2">
+          <p className="mb-3 px-1 text-[15px] text-zinc-400">
+            {state === "running" ? "What should we build? Describe it and the assistant does the coding here." : "Describe what to build. Start the environment below so the assistant can work in it."}
+          </p>
+          <Composer
+            placeholder={`Ask or build something in ${project.name}`}
+            onSend={async (text, providerId) => router.push(`/chat/${await startChat(text, { providerConfigId: providerId, projectId: id })}`)}
+            footer={
+              <label className="mt-2 flex items-center gap-3 rounded-2xl px-2 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px]">Work on its own</span>
+                  <span className="block text-[12px] text-zinc-500">
+                    {project.autoApprove
+                      ? "Edits files and runs commands without asking. Destructive commands and git pushes still ask."
+                      : "Asks before every file change and command."}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={project.autoApprove}
+                  onChange={(e) => void setAutoApprove(e.target.checked)}
+                  className="peer sr-only"
+                />
+                <span aria-hidden className="relative h-7 w-12 shrink-0 rounded-full bg-white/15 transition-colors peer-checked:bg-sky-500 after:absolute after:top-0.5 after:left-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-5" />
+              </label>
+            }
+          />
+        </div>
+
+        {chats.length > 0 && (
+          <div>
+            <p className="px-1 pt-2 pb-1 text-[12px] font-medium tracking-wide text-zinc-500 uppercase">Chats in this project</p>
+            <ul className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/70">
+              {chats.map((c) => (
+                <li key={c.id}>
+                  <button className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-white/5" onClick={() => router.push(`/chat/${c.id}`)}>
+                    <span className="min-w-0 flex-1 truncate text-[15px]">{c.title}</span>
+                    {c.status === "awaiting_approval" && <Badge tone="amber">Approval</Badge>}
+                    {c.status === "running" && <Badge tone="sky">Working</Badge>}
+                    {c.status === "error" && <Badge tone="red">Error</Badge>}
+                    <span className="text-[12px] text-zinc-500">{timeAgo(c.updatedAt)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <button
+          className="flex w-full items-center gap-2 px-1 pt-3 text-left text-[12px] font-medium tracking-wide text-zinc-500 uppercase"
+          onClick={() => setShowEnv((v) => !v)}
+          aria-expanded={showEnv}
+        >
+          <span className="flex-1">Environment, repository &amp; console</span>
+          <Badge tone={tone(state)}>{state}</Badge>
+          <span>{showEnv ? "▾" : "▸"}</span>
+        </button>
+        {(showEnv || state !== "running") && (<>
 
         <Card>
           <div className="flex items-center justify-between">
@@ -221,6 +294,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         </Card>
 
         <button className="min-h-11 w-full rounded-xl text-[15px] font-medium text-red-400 active:bg-white/5" onClick={() => setConfirmDestroy("project")}>Delete project…</button>
+        </>)}
       </div>
 
       {confirmDestroy && (
@@ -248,7 +322,6 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           </div>
         </div>
       )}
-      {chatSheet && <NewChatSheet projectId={id} onClose={() => setChatSheet(false)} onCreated={(t) => router.push(`/chat/${t}`)} />}
     </Page>
   );
 }

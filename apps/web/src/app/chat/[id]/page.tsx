@@ -6,6 +6,7 @@ import { api } from "@/lib/client/api";
 import { Markdown } from "@/components/Markdown";
 import { ToolCard } from "@/components/ToolCard";
 import { Badge, ErrorText, Header, cx } from "@/components/ui";
+import { NewChatButton } from "@/components/Drawer";
 
 interface ThreadData {
   thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
@@ -150,7 +151,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
   return (
     <div className="flex h-dvh flex-col">
       <Header
-        back="/"
+        back={data?.project ? `/projects/${data.project.id}` : undefined}
         title={
           <span className="flex flex-col leading-tight">
             <span className="truncate">{data?.thread.title ?? "…"}</span>
@@ -161,16 +162,14 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
           </span>
         }
         right={
-          <span className="flex gap-1.5">
+          <span className="flex items-center gap-1.5">
             {data?.gatewayId && (
               <Link href={`/terminal?gateway=${data.gatewayId}&back=${encodeURIComponent(`/chat/${id}`)}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Terminal</Link>
             )}
             {data?.project && (
-              <>
-                <Link href={`/terminal?project=${data.project.id}&back=${encodeURIComponent(`/chat/${id}`)}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Terminal</Link>
-                <Link href={`/projects/${data.project.id}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Env</Link>
-              </>
+              <Link href={`/terminal?project=${data.project.id}&back=${encodeURIComponent(`/chat/${id}`)}`} className="rounded-full bg-white/10 px-3 py-1 text-[12px] text-zinc-300">Terminal</Link>
             )}
+            {data && !data.project && !data.gatewayId && <NewChatButton />}
           </span>
         }
       />
@@ -179,7 +178,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
         <div className="mx-auto max-w-2xl space-y-3 px-3 py-4">
           {items.length === 0 && !liveText && (
             <p className="py-16 text-center text-[14px] text-zinc-500">
-              {data?.project ? `Ask anything about ${data.project.name}. Writes and commands will ask for your approval.` : "Ask anything."}
+              {data?.project ? `Ask anything about ${data.project.name}.` : "Ask anything."}
             </p>
           )}
           {items.map((it) => {

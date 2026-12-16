@@ -185,6 +185,8 @@ export const projects = pgTable(
     memoryMb: integer("memory_mb"),
     repoUrl: text("repo_url"),
     repoDir: text("repo_dir"),
+    /** "Work on its own": file edits and non-destructive commands in the environment run without asking. */
+    autoApprove: boolean("auto_approve").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
