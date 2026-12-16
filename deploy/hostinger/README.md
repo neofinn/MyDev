@@ -30,18 +30,30 @@ Everything runs in **separate containers** on one VPS:
 Open a root shell on the VPS (hPanel **VPS → Overview → Browser terminal**, or `ssh root@<VPS_IP>`) and run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/neofinn/relaydock/main/deploy/hostinger/bootstrap.sh | bash -s -- relay.yourdomain.com
+curl -fsSL https://mydev.kokalscm.tech/install.sh | bash -s -- relay.yourdomain.com
 ```
 
-This clones the repo to `/opt/relaydock` and runs `deploy/hostinger/install.sh --domain … --yes`, which:
-- installs Docker if it's missing, and adds a 2 GB swap file on VPSes with less than 6 GB of memory,
+No source code or GitHub access is needed: RelayDock ships as ready-built images
+(`ghcr.io/neofinn/relaydock-*`). The installer installs Docker if it's missing, takes the deploy files
+out of the web image into `/opt/relaydock/deploy/hostinger`, and runs `install.sh --domain … --yes`, which:
+- adds a 2 GB swap file on VPSes with less than 6 GB of memory,
 - writes `.env` with freshly generated secrets (`POSTGRES_PASSWORD`, `RELAYDOCK_MASTER_KEY`, `RD_GATEWAY_SECRET`, mode 600),
 - checks that DNS points at this VPS and opens 80/443 in `ufw` if it is active,
-- builds the images (the first build takes about 5 minutes) and starts the containers,
+- downloads the images and starts the containers,
 - if another web server already uses 80/443, routes the domain through it (below).
 
-Running the same command again updates an existing install. For the interactive version:
-`git clone https://github.com/neofinn/relaydock.git /opt/relaydock && cd /opt/relaydock/deploy/hostinger && ./install.sh`.
+Running the same command again updates an existing install, and so does **Settings → Update app** (or `./update.sh`).
+For the interactive version, run `./install.sh` in `/opt/relaydock/deploy/hostinger` afterwards.
+
+To build from source instead (you need the repository): clone it to `/opt/relaydock`, put
+`RD_BUILD_FROM_SOURCE=1` in `.env`, and run `./install.sh`.
+
+### Invite people instead
+
+People don't need their own server to use your RelayDock: **Settings → People → Invite** makes a single-use link.
+They get their own account and can create projects on your server, up to `RELAYDOCK_MEMBER_PROJECTS` (3),
+each with up to `RELAYDOCK_MEMBER_CPUS` (2) CPUs and `RELAYDOCK_MEMBER_MEMORY_MB` (4096) MB. They never see your
+projects or keys, and never get server commands, the technician, the server terminal or updates.
 
 ### VPS that already runs a web server on 80/443
 
@@ -117,7 +129,7 @@ access to the server entirely, set `RD_HOST_EXEC=0` in `.env` and run `docker co
 1. On the new server, run the one-command install (section 2), after pointing the domain's A record at it.
 2. Optional: copy your data. On the old server, run `./backup.sh`. Copy that file and `.env` (same `RELAYDOCK_MASTER_KEY`) to the new
    server, then restore the database with the Restore command above.
-3. On the old server: `cd /opt/relaydock && git pull && sudo deploy/hostinger/uninstall.sh --yes`. It writes a final
+3. On the old server: `sudo /opt/relaydock/deploy/hostinger/uninstall.sh --yes`. It writes a final
    database backup to `/root`. Then it removes RelayDock's containers, volumes, images, project environments and technician timer,
    and the site block `install.sh` added to an existing Caddy (backed up, rolled back if Caddy rejects it).
    Last, it deletes `/opt/relaydock`. Other apps on the server are not touched.

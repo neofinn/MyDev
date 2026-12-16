@@ -33,7 +33,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 docker compose version >/dev/null 2>&1 || die "docker compose plugin missing (apt-get install docker-compose-plugin)"
 
-# The web image build needs ~2 GB of memory; small plans (KVM 1) get swap so it doesn't get OOM-killed.
+# Small plans (KVM 1) get swap so builds and environments don't get OOM-killed.
 MEM_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
 SWAP_MB=$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)
 if [ "$MEM_MB" -lt 6000 ] && [ "$SWAP_MB" -lt 1024 ] && [ ! -e /swapfile ]; then
@@ -85,8 +85,16 @@ if [ "$BUNDLED" = 1 ] && command -v ufw >/dev/null 2>&1 && ufw status | grep -q 
   ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw allow 443/udp >/dev/null
 fi
 
-say "Building images and starting containers (first build takes a few minutes)"
-docker compose up -d --build
+. ./images.sh
+if from_source; then
+  say "Building images and starting containers (first build takes a few minutes)"
+  compose up -d --build
+else
+  say "Downloading RelayDock (ready-built images) and starting containers"
+  # shellcheck disable=SC2046
+  pull_images web env-gateway workspace $(profile_images)
+  compose up -d
+fi
 
 say "Waiting for the web app"
 for _ in $(seq 1 60); do

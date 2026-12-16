@@ -4,3 +4,4 @@
 **/.env
 **/.env.*
 .git
+!deploy/hostinger/.env.example

@@ -7,6 +7,7 @@ import { ApiError } from "./http";
 export async function technicianThread(userId: string, gatewayId: string, { fresh = false } = {}) {
   const [gw] = await db.select().from(schema.gateways).where(and(eq(schema.gateways.id, gatewayId), eq(schema.gateways.userId, userId)));
   if (!gw) throw new ApiError(404, "Gateway not found");
+  if (gw.shared) throw new ApiError(403, "This is a shared server: only its owner has the technician.");
   if (!fresh) {
     const [existing] = await db
       .select()

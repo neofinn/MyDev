@@ -45,6 +45,7 @@ done
 
 # Containers, volumes, images, networks; project environments the gateway started too
 docker compose --profile bundled-proxy down -v --rmi local --remove-orphans >/dev/null 2>&1 && echo "Removed RelayDock containers, volumes and images."
+docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(relaydock/|[^ ]*/relaydock-)' | xargs -r docker rmi >/dev/null 2>&1 || true
 ids=$(docker ps -aq --filter label=dev.relaydock.env); [ -n "$ids" ] && docker rm -f $ids >/dev/null && echo "Removed project environment containers."
 hx=$(docker ps -aq --filter label=dev.relaydock.hostexec); [ -n "$hx" ] && docker rm -f $hx >/dev/null
 vols=$(docker volume ls -q --filter label=dev.relaydock.env); [ -n "$vols" ] && docker volume rm $vols >/dev/null

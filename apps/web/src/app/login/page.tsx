@@ -1,11 +1,14 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { api } from "@/lib/client/api";
 import { Button, ErrorText, Field, Input } from "@/components/ui";
 
-export default function LoginPage() {
+function Login() {
   const router = useRouter();
+  const invite = useSearchParams().get("invite");
+  const [inviteValid, setInviteValid] = useState<boolean | null>(null);
   const [mode, setMode] = useState<"login" | "setup" | null>(null);
   const [allowSignup, setAllowSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -14,19 +17,22 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api<{ user: unknown; needsSetup: boolean; allowSignup: boolean }>("/api/auth/state").then((s) => {
+    api<{ user: unknown; needsSetup: boolean; allowSignup: boolean; inviteValid: boolean | null }>(
+      `/api/auth/state${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`,
+    ).then((s) => {
       if (s.user) router.replace("/");
       setAllowSignup(s.allowSignup);
-      setMode(s.needsSetup ? "setup" : "login");
+      setInviteValid(s.inviteValid);
+      setMode(s.needsSetup || s.inviteValid ? "setup" : "login");
     });
-  }, [router]);
+  }, [router, invite]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      await api(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", { body: { email, password } });
+      await api(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", { body: { email, password, ...(mode === "setup" && inviteValid && invite ? { invite } : {}) } });
       router.replace("/");
     } catch (e) {
       setErr((e as Error).message);
@@ -41,8 +47,11 @@ export default function LoginPage() {
       <div className="mb-8 text-center">
         <img src="/icons/icon-192.png" alt="" className="mx-auto mb-4 h-16 w-16 rounded-2xl" />
         <h1 className="text-2xl font-semibold">RelayDock</h1>
-        <p className="mt-1 text-[14px] text-zinc-500">{mode === "setup" ? "Create the owner account" : "Sign in to your workspace"}</p>
+        <p className="mt-1 text-[14px] text-zinc-500">{mode === "setup" ? (inviteValid ? "You're invited: create your account" : "Create the owner account") : "Sign in to your workspace"}</p>
       </div>
+      {invite && inviteValid === false && (
+        <p className="mb-4 rounded-xl bg-amber-500/10 p-3 text-[13px] text-amber-200">This invite link is used up or has expired. Ask for a new one, or sign in if you already have an account.</p>
+      )}
       <form onSubmit={submit} className="space-y-4">
         <Field label="Email">
           <Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -66,5 +75,13 @@ export default function LoginPage() {
         )}
       </form>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <Login />
+    </Suspense>
   );
 }

@@ -24,7 +24,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
   const [gw] = await db
     .update(schema.gateways)
     .set({ technicianMode: b.technicianMode })
-    .where(and(eq(schema.gateways.id, id), eq(schema.gateways.userId, user.id)))
+    .where(and(eq(schema.gateways.id, id), eq(schema.gateways.userId, user.id), eq(schema.gateways.shared, false)))
     .returning({ id: schema.gateways.id });
   if (!gw) throw new ApiError(404, "Gateway not found");
   await audit(user.id, "gateway.technician_mode", id, { mode: b.technicianMode });

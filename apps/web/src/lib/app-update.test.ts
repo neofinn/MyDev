@@ -16,12 +16,12 @@ describe("parseStatus", () => {
   it("reads the script's output", () => {
     const s = parseStatus(
       [
-        "BRANCH=origin/main", "HEAD=abc1234", "HEADDATE=2026-12-16T18:00:00+00:00", "REMOTE=def5678", "BEHIND=2",
+        "SOURCE=1", "BRANCH=origin/main", "HEAD=abc1234", "HEADDATE=2026-12-16T18:00:00+00:00", "REMOTE=def5678", "BEHIND=2",
         "LOG=def5678 Video studio", "LOG=bbb0000 Fix x=y", "PROFILES=bundled-proxy,mobile", "RUNNING=0",
         "LOGTIME=1765900000", "TAIL=== RelayDock update started", "TAIL=building", "TAIL=== finished: exit 0",
       ].join("\n"),
     );
-    expect(s).toMatchObject({ found: true, head: "abc1234", remote: "def5678", behind: 2, running: false, lastExit: 0, logTime: 1765900000 });
+    expect(s).toMatchObject({ found: true, source: true, head: "abc1234", remote: "def5678", behind: 2, running: false, lastExit: 0, logTime: 1765900000 });
     expect(s.changes).toEqual(["def5678 Video studio", "bbb0000 Fix x=y"]);
     expect(s.profiles).toEqual(["bundled-proxy", "mobile"]);
     expect(s.log).toContain("building");

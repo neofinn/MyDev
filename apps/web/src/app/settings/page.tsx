@@ -6,11 +6,12 @@ import { Badge, Button, Card, ErrorText, Field, Header, Input, Page } from "@/co
 import { ApiConnections } from "@/components/ApiConnections";
 import { LLM_SERVICES, type LlmService } from "@/lib/catalog";
 import { AppUpdate } from "@/components/AppUpdate";
+import { People } from "@/components/People";
 import { McpCatalog } from "@/components/McpCatalog";
 
 interface Provider { id: string; kind: string; label: string; baseUrl: string | null; model: string; isDefault: boolean; keyHint: string | null; options: Record<string, unknown> }
 interface Connector { id: string; name: string; url: string; enabled: boolean; autoApproveReads: boolean; tokenHint: string | null; authType: "token" | "oauth"; signedIn: boolean }
-interface Gateway { id: string; label: string; url: string; technicianMode: "off" | "ask" | "auto" }
+interface Gateway { id: string; label: string; url: string; technicianMode: "off" | "ask" | "auto"; shared: boolean }
 interface Github { connected: boolean; login: string | null; method: string | null; oauthAvailable: boolean }
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -238,6 +239,10 @@ export default function Settings() {
     window.history.replaceState(null, "", "/settings#mcp");
   }, []);
   const [gw, setGw] = useState({ label: "My VPS", url: "", secret: "" });
+  const [me, setMe] = useState<{ email: string; isOwner: boolean } | null>(null);
+  useEffect(() => {
+    api<{ user: { email: string; isOwner: boolean } | null }>("/api/auth/state").then((s) => setMe(s.user)).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     const [p, c, g, h] = await Promise.all([
@@ -331,7 +336,12 @@ export default function Settings() {
               </form>
             </Card>
           )}
-          {gateways.map((g) => (
+          {gateways.map((g) => g.shared ? (
+            <Card key={g.id} className="space-y-1">
+              <p className="font-medium">{g.label} <Badge tone="sky">shared</Badge></p>
+              <p className="text-[13px] text-zinc-400">You were invited to this server: create projects on it from Projects. Its owner looks after the server itself.</p>
+            </Card>
+          ) : (
             <Card key={g.id} className="space-y-2">
               <p className="font-medium">{g.label}</p>
               <p className="break-all text-[13px] text-zinc-400">{g.url}</p>
@@ -403,7 +413,14 @@ export default function Settings() {
 
         <ApiConnections />
 
+        {me?.isOwner && (
+          <Section title="People">
+            <People />
+          </Section>
+        )}
+
         <Section title="Account">
+          {me && <p className="px-1 text-[13px] text-zinc-500">Signed in as {me.email}{me.isOwner ? " (owner)" : ""}</p>}
           <Button variant="subtle" className="w-full" onClick={async () => { await api("/api/auth/logout", { body: {} }); router.replace("/login"); }}>Sign out</Button>
         </Section>
       </div>

@@ -12,6 +12,9 @@
 # runs a web server on 80/443, leave it unset and point that server at 127.0.0.1:${WEB_PORT:-3100}.
 name: relaydock
 
+# Images come ready-built from the registry (images.sh pulls them and tags them relaydock/*); pull_policy: never
+# keeps compose from looking them up on Docker Hub. To build from source instead: RD_BUILD_FROM_SOURCE=1 in .env
+# (needs the full repository, uses docker-compose.build.yml).
 services:
   caddy:
     image: caddy:2-alpine
@@ -31,9 +34,7 @@ services:
     networks: [edge]
 
   web:
-    build:
-      context: ../..
-      dockerfile: apps/web/Dockerfile
+    pull_policy: never
     image: relaydock/web:latest
     restart: unless-stopped
     depends_on:
@@ -44,6 +45,13 @@ services:
       RELAYDOCK_MASTER_KEY: ${RELAYDOCK_MASTER_KEY:?set RELAYDOCK_MASTER_KEY in .env}
       APP_URL: https://${DOMAIN}
       RELAYDOCK_ALLOW_SIGNUP: ${RELAYDOCK_ALLOW_SIGNUP:-false}
+      RELAYDOCK_MEMBER_PROJECTS: ${RELAYDOCK_MEMBER_PROJECTS:-3}
+      RELAYDOCK_MEMBER_CPUS: ${RELAYDOCK_MEMBER_CPUS:-2}
+      RELAYDOCK_MEMBER_MEMORY_MB: ${RELAYDOCK_MEMBER_MEMORY_MB:-4096}
+      # Where Settings → Update app looks for new versions, and where RelayDock is installed on the host.
+      RD_REGISTRY: ${RD_REGISTRY:-ghcr.io/neofinn}
+      RD_TAG: ${RD_TAG:-latest}
+      RD_INSTALL_DIR: ${RD_INSTALL_DIR:-/opt/relaydock}
       # The gateway is reached at http://env-gateway:8787 on the private backend network.
       RELAYDOCK_TRUSTED_HOSTS: env-gateway
       # Registered for the owner account on first sign-up, so nothing needs pasting.
@@ -81,9 +89,7 @@ services:
       retries: 20
 
   env-gateway:
-    build:
-      context: ../..
-      dockerfile: apps/env-gateway/Dockerfile
+    pull_policy: never
     image: relaydock/env-gateway:latest
     restart: unless-stopped
     depends_on:
@@ -106,9 +112,7 @@ services:
 
   # Builds the per-project environment image, then exits. env-gateway starts after it.
   workspace-image:
-    build:
-      context: ../../apps/env-gateway/workspace-image
-      target: workspace
+    pull_policy: never
     image: relaydock/workspace:latest
     entrypoint: ["true"]
     restart: "no"
@@ -118,9 +122,7 @@ services:
   # Node 24, Capacitor and Expo CLIs, for projects that build Android/iOS apps. About 4 GB.
   workspace-mobile-image:
     profiles: [mobile]
-    build:
-      context: ../../apps/env-gateway/workspace-image
-      target: mobile
+    pull_policy: never
     image: relaydock/workspace-mobile:latest
     entrypoint: ["true"]
     restart: "no"
@@ -130,9 +132,7 @@ services:
   # HyperFrames, reanimate, the marketing skills and Agent Reach, for video and marketing projects. About 3 GB.
   workspace-studio-image:
     profiles: [studio]
-    build:
-      context: ../../apps/env-gateway/workspace-image
-      target: studio
+    pull_policy: never
     image: relaydock/workspace-studio:latest
     entrypoint: ["true"]
     restart: "no"
