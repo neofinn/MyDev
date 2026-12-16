@@ -1,0 +1,78 @@
+name: Images
+# Builds RelayDock's ready-built images and publishes them to GitHub's container registry:
+#   ghcr.io/<owner>/mydev-{web,env-gateway,workspace,workspace-mobile,workspace-studio}:latest (and :<sha>)
+# Servers install and update from these (deploy/hostinger/images.sh), so they never need the source code.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "mobile/**", ".github/workflows/mobile.yml"]
+  workflow_dispatch:
+
+concurrency: { group: images, cancel-in-progress: false }
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: web, context: ., file: apps/web/Dockerfile, target: "" }
+          - { name: env-gateway, context: ., file: apps/env-gateway/Dockerfile, target: "" }
+          - { name: workspace, context: apps/env-gateway/workspace-image, file: apps/env-gateway/workspace-image/Dockerfile, target: workspace }
+          - { name: workspace-mobile, context: apps/env-gateway/workspace-image, file: apps/env-gateway/workspace-image/Dockerfile, target: mobile }
+          - { name: workspace-studio, context: apps/env-gateway/workspace-image, file: apps/env-gateway/workspace-image/Dockerfile, target: studio }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 30 }
+      - name: Free disk space for the big images
+        if: startsWith(matrix.name, 'workspace-')
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Version details
+        id: v
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mydev-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          # Recent changes for "What's new" in Settings → Update app (a JSON list in one label).
+          # Main's own history (first parent); a merged pull request shows as its title (or its last commit).
+          changes=$(for h in $(git log -25 --first-parent --format=%h); do
+            s=$(git log -1 --format=%s "$h")
+            case "$s" in "Merge pull request"*) t=$(git log -1 --format=%b "$h" | sed -n '/./{p;q}'); [ -n "$t" ] || t=$(git log -1 --format=%s "$h^2" 2>/dev/null); [ -n "$t" ] && s="$t" ;; esac
+            echo "$h $s"
+          done | jq -R . | jq -cs .)
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+      # Docker Hub rate-limits anonymous pulls from shared runners (429), so BuildKit and the base images
+      # come through Google's public Docker Hub mirror instead.
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.v.outputs.image }}:latest
+            ${{ steps.v.outputs.image }}:${{ steps.v.outputs.short }}
+          build-args: |
+            RELAYDOCK_REVISION=${{ steps.v.outputs.short }}
+            RELAYDOCK_BUILT=${{ steps.v.outputs.built }}
+          labels: |
+            org.opencontainers.image.title=mydev-${{ matrix.name }}
+            org.opencontainers.image.revision=${{ steps.v.outputs.short }}
+            org.opencontainers.image.created=${{ steps.v.outputs.built }}
+            dev.relaydock.changes=${{ steps.v.outputs.changes }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

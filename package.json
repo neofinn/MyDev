@@ -1,28 +1,15 @@
 {
-  "name": "workbench-ai-pwa",
-  "version": "0.1.0",
+  "name": "relaydock",
   "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "db:push": "node scripts/migrate.mjs",
-    "gateway": "node gateway/server.mjs"
+    "dev": "npm run dev -w @relaydock/web",
+    "dev:gateway": "npm run dev -w @relaydock/env-gateway",
+    "build": "npm run build -w @relaydock/shared && npm run build -w @relaydock/env-gateway && npm run build -w @relaydock/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @relaydock/web"
   },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^0.71.0",
-    "next": "^16.4.0",
-    "next-auth": "^5.0.0-beta.25",
-    "pg": "^8.13.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "^22.0.0",
-    "@types/pg": "^8.11.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "typescript": "^5.7.0"
-  }
+  "engines": { "node": ">=22" }
 }
