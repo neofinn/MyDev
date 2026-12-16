@@ -34,7 +34,7 @@ curl -fsSL https://mydev.kokalscm.tech/install.sh | bash -s -- relay.yourdomain.
 ```
 
 No source code or GitHub access is needed: RelayDock ships as ready-built images
-(`ghcr.io/neofinn/relaydock-*`). The installer installs Docker if it's missing, takes the deploy files
+(`ghcr.io/neofinn/mydev-*`). The installer installs Docker if it's missing, takes the deploy files
 out of the web image into `/opt/relaydock/deploy/hostinger`, and runs `install.sh --domain … --yes`, which:
 - adds a 2 GB swap file on VPSes with less than 6 GB of memory,
 - writes `.env` with freshly generated secrets (`POSTGRES_PASSWORD`, `RELAYDOCK_MASTER_KEY`, `RD_GATEWAY_SECRET`, mode 600),

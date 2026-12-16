@@ -21,10 +21,10 @@ profile_images() {
 # pull_images web env-gateway workspace ...: pull each from the registry and tag it relaydock/<name>:latest.
 pull_images() {
   for n in "$@"; do
-    echo "  pulling ${RD_REGISTRY}/relaydock-${n}:${RD_TAG}"
-    docker pull -q "${RD_REGISTRY}/relaydock-${n}:${RD_TAG}" >/dev/null \
-      && docker tag "${RD_REGISTRY}/relaydock-${n}:${RD_TAG}" "relaydock/${n}:latest" \
-      || { echo "Couldn't pull ${RD_REGISTRY}/relaydock-${n}:${RD_TAG}" >&2; return 1; }
+    echo "  pulling ${RD_REGISTRY}/mydev-${n}:${RD_TAG}"
+    docker pull -q "${RD_REGISTRY}/mydev-${n}:${RD_TAG}" >/dev/null \
+      && docker tag "${RD_REGISTRY}/mydev-${n}:${RD_TAG}" "relaydock/${n}:latest" \
+      || { echo "Couldn't pull ${RD_REGISTRY}/mydev-${n}:${RD_TAG}" >&2; return 1; }
   done
 }
 

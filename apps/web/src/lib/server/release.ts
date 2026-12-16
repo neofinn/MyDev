@@ -47,7 +47,7 @@ async function token(host: string, repo: string, signal?: AbortSignal): Promise<
 let cache: { at: number; key: string; value: Release } | null = null;
 
 /** Newest published web image: its revision, build time and recent changes (from its labels). Cached 5 minutes. */
-export async function latestRelease(signal?: AbortSignal, image = "relaydock-web"): Promise<Release> {
+export async function latestRelease(signal?: AbortSignal, image = "mydev-web"): Promise<Release> {
   const { host, namespace } = registryParts();
   const tag = (process.env.RD_TAG || "latest").replace(/[^\w.-]/g, "");
   const repo = `${namespace}/${image}`;

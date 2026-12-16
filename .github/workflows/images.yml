@@ -1,6 +1,6 @@
 name: Images
 # Builds RelayDock's ready-built images and publishes them to GitHub's container registry:
-#   ghcr.io/<owner>/relaydock-{web,env-gateway,workspace,workspace-mobile,workspace-studio}:latest (and :<sha>)
+#   ghcr.io/<owner>/mydev-{web,env-gateway,workspace,workspace-mobile,workspace-studio}:latest (and :<sha>)
 # Servers install and update from these (deploy/hostinger/images.sh), so they never need the source code.
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Version details
         id: v
         run: |
-          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/relaydock-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mydev-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
           echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
           echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           # Recent changes for "What's new" in Settings → Update app (a JSON list in one label).
@@ -70,7 +70,7 @@ jobs:
             RELAYDOCK_REVISION=${{ steps.v.outputs.short }}
             RELAYDOCK_BUILT=${{ steps.v.outputs.built }}
           labels: |
-            org.opencontainers.image.title=relaydock-${{ matrix.name }}
+            org.opencontainers.image.title=mydev-${{ matrix.name }}
             org.opencontainers.image.revision=${{ steps.v.outputs.short }}
             org.opencontainers.image.created=${{ steps.v.outputs.built }}
             dev.relaydock.changes=${{ steps.v.outputs.changes }}

@@ -18,8 +18,8 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 echo "==> Downloading RelayDock"
-docker pull -q "$REGISTRY/relaydock-web:$TAG" >/dev/null
-docker tag "$REGISTRY/relaydock-web:$TAG" relaydock/web:latest
+docker pull -q "$REGISTRY/mydev-web:$TAG" >/dev/null
+docker tag "$REGISTRY/mydev-web:$TAG" relaydock/web:latest
 mkdir -p "$DIR/deploy/hostinger"
 cid=$(docker create relaydock/web:latest)
 docker cp "$cid:/deploy/hostinger/." "$DIR/deploy/hostinger/" >/dev/null
