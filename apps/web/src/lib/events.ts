@@ -76,6 +76,8 @@ export function toolTitle(name: string, input: unknown): string {
       return `${TOOL_LABELS[name]}: ${s("path")}`;
     case "list_files":
       return `List ${s("path") || "."}`;
+    case "use_skill":
+      return s("name") ? `Skill: ${s("name")}${s("file") ? ` · ${s("file")}` : ""}` : "List skills";
     case "git_clone":
       return `Clone ${s("url")}`;
     case "git_push":

@@ -11,9 +11,11 @@ import { abortRun, publish, setAbort } from "./bus";
 import { makeProvider, type ProviderKind } from "./providers";
 import type { Provider, ToolResultPayload } from "./providers/types";
 import { isStudioImage } from "./skills";
+import { autoApproveWrites } from "./auto-approve";
 import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
+import { historyFor, withoutThinking } from "./history";
 
 const MAX_TURNS_PER_RUN = 60;
 
@@ -47,17 +49,54 @@ async function appendMessage(threadId: string, native: Record<string, unknown>) 
   return row!.id;
 }
 
-async function loadHistory(threadId: string) {
+/** The chat's history in the running provider's format (earlier messages may come from another provider). */
+async function loadHistory(threadId: string, kind: ProviderKind) {
   const rows = await db
     .select({ native: schema.messages.native })
     .from(schema.messages)
     .where(eq(schema.messages.threadId, threadId))
     .orderBy(asc(schema.messages.seq));
-  return rows.map((r) => r.native);
+  return historyFor(rows.map((r) => r.native), kind);
+}
+
+type ProviderRow = typeof schema.providerConfigs.$inferSelect;
+
+/**
+ * Move a chat to another model provider, keeping its whole history. Thinking blocks are signed by the model that
+ * wrote them, so they are set aside (still shown in the chat) rather than sent to a different model.
+ */
+async function moveThread(threadId: string, from: string | null, pc: ProviderRow) {
+  await db.update(schema.threads).set({ providerConfigId: pc.id, providerKind: pc.kind }).where(eq(schema.threads.id, threadId));
+  if (from === pc.id) return;
+  const rows = await db.select({ id: schema.messages.id, native: schema.messages.native }).from(schema.messages).where(eq(schema.messages.threadId, threadId));
+  for (const r of rows) {
+    const next = withoutThinking(r.native);
+    if (next) await db.update(schema.messages).set({ native: next }).where(eq(schema.messages.id, r.id));
+  }
+}
+
+/** The user's model for a chat whose own provider is gone: the default one, else the first. */
+async function fallbackProvider(userId: string) {
+  const rows = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.userId, userId)).orderBy(asc(schema.providerConfigs.createdAt));
+  return rows.find((p) => p.isDefault) ?? rows[0] ?? null;
+}
+
+/** Switch a chat (not while it runs) to another of the user's model providers. */
+export async function switchThreadProvider(userId: string, threadId: string, providerConfigId: string) {
+  const [thread] = await db.select().from(schema.threads).where(and(eq(schema.threads.id, threadId), eq(schema.threads.userId, userId)));
+  if (!thread) throw new ApiError(404, "Chat not found");
+  if (thread.status === "running") throw new ApiError(409, "Wait for this chat to finish (or stop it) before changing the model");
+  const [pc] = await db
+    .select()
+    .from(schema.providerConfigs)
+    .where(and(eq(schema.providerConfigs.id, providerConfigId), eq(schema.providerConfigs.userId, userId)));
+  if (!pc) throw new ApiError(404, "Model provider not found");
+  await moveThread(thread.id, thread.providerConfigId, pc);
+  return pc;
 }
 
 function systemPrompt(opts: {
-  project: { name: string; repoUrl: string | null; repoDir: string | null; image: string | null } | null;
+  project: { name: string; repoUrl: string | null; repoDir: string | null; image: string | null; autoApprove: boolean } | null;
   github: boolean;
   mcp: string[];
   apis: Array<{ name: string; description: string }>;
@@ -67,7 +106,7 @@ function systemPrompt(opts: {
     "You are RelayDock, an AI coding and workspace assistant. The user is usually on an iPhone, so keep replies concise and well-structured; use short code blocks.",
     "",
     "How actions work:",
-    "- Read-only tools run immediately. Tools that write files, run non-read-only commands, push code, or change external systems pause for the user's approval in the app.",
+    "- Read-only tools run immediately. Tools that write files, run non-read-only commands, push code, or change external systems pause for the user's approval in the app, unless the project below says it works on its own.",
     "- If the user denies an action, do not retry it unchanged. Explain the alternative or ask what they want.",
     "- Prefer small, reviewable steps. Before destructive operations, explain why they are needed.",
     "- Never print, echo or try to read secrets or tokens. Credentials are injected by the platform when needed.",
@@ -87,6 +126,14 @@ function systemPrompt(opts: {
           : "server_run_command runs read-only commands straight away; changes wait for the user's approval, so batch a fix into one clear command."
         : "Server commands are not available: the gateway runs without RD_HOST_EXEC=1 or the technician is turned off. Say so and explain how to enable it (Settings → Technician).",
       "If the cause isn't clear from the server, look it up: read connected API docs (api_docs) and use the provider APIs the user connected.",
+      "",
+      "You also install skills on this server for every project (the user may call this hard-coding them). A skill is a folder with a SKILL.md (a playbook) and its scripts; the agent in each project loads it with use_skill.",
+      "- Files the user attaches in this chat (videos, zipped repos...) are uploaded to /var/lib/relaydock/uploads/<id>/<name>; their paths are in the message.",
+      "- A video: run `/opt/relaydock/deploy/hostinger/watch-video.sh <file or URL> [language]` (timeout_sec 1800). It prints the transcript (and for a link the title and description). You read what is said, not the picture: say so if something seems to be only on screen. YouTube often refuses servers: if a link fails, ask the user to attach the video file.",
+      "- From a video, list every skill, tool, repo or setting it recommends, with what it is for, and find each one's repository or official page (check that the repository exists and look at its README and license before proposing it).",
+      "- To install: `cd /opt/relaydock/deploy/hostinger && ./skills.sh add <git URL, GitHub folder URL, folder or .zip> [skill names]`, then `./skills.sh list`. Skills go to /var/lib/relaydock/skills and appear at /opt/server-skills in every project environment (new ones mount it; ./skills.sh copies it into running ones). `./skills.sh remove <name>` takes one away.",
+      "- Before installing, tell the user what you will install and from where, and read the SKILL.md and scripts: don't install anything that sends their data somewhere unexpected, asks for passwords, or has no license and isn't theirs. Never put API keys in a skill; say which keys a skill needs and that they are added in the project's environment.",
+      "- If a skill needs a program the environments don't have (a system package, a CLI), it can't be added from here: say which one, and that it needs a change to the environment images in the RelayDock repository.",
     );
   }
   if (opts.project) {
@@ -95,14 +142,22 @@ function systemPrompt(opts: {
       `Active project: "${opts.project.name}". It has an isolated Docker environment; the workspace is /workspace (paths are relative to it).`,
       opts.project.repoUrl ? `Repository: ${opts.project.repoUrl} cloned at /workspace/${opts.project.repoDir ?? ""}.` : "No repository cloned yet.",
     );
+    if (opts.project.autoApprove)
+      lines.push(
+        "This project works on its own: file edits and ordinary commands in the environment run without asking (destructive commands and git pushes still wait for approval).",
+        "So when the user asks for something, build it end to end: look around, make the changes, install what is needed, run/build/test until it works, then reply with a short summary of what changed and how to see it. Ask only when a requirement is genuinely unclear.",
+      );
+    lines.push(
+      "Skills (tested playbooks with scripts) are installed in /opt/skills: Word, PDF, PowerPoint and Excel files (docx, pdf, pptx, xlsx), frontend-design, webapp-testing (Playwright), mcp-builder, claude-api, web-artifacts-builder, algorithmic-art, canvas-design, theme-factory, slack-gif-creator, internal-comms and skill-creator. Skills the server technician added for every project are in /opt/server-skills. Before that kind of work, load the matching one with use_skill (no name lists them all) and follow it.",
+    );
     if (opts.project.image?.includes("workspace-mobile"))
       lines.push(
-        "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Read /opt/relaydock/MOBILE.md before starting.",
+        "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Before starting, run `cat /opt/relaydock/MOBILE.md` (it is outside /workspace, so read_file cannot open it).",
         "Android APKs build right here (Capacitor or Expo prebuild + ./gradlew assembleDebug). iOS can only be compiled on macOS: prepare the ios/ project here, then build it with a GitHub Actions macos job or `eas build -p ios`, and tell the user so.",
       );
     if (isStudioImage(opts.project.image))
       lines.push(
-        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...) and 50+ skills are installed. Read /opt/relaydock/STUDIO.md first.",
+        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...), last30days (cited research on the last 30 days of a topic) and 50+ skills are installed. First run `cat /opt/relaydock/STUDIO.md` (it is outside /workspace, so read_file cannot open it); skills are read with use_skill, never cloned from GitHub.",
         "Before video, animation or marketing work, call use_skill without a name for the list, then load the matching skill and follow it. Keep telemetry off, never sign in to cloud services or upload the user's media unless they ask, and mark guesses as inference.",
       );
   } else if (!opts.server) {
@@ -120,6 +175,7 @@ function systemPrompt(opts: {
 interface RunContext {
   thread: ThreadRow;
   provider: Provider;
+  kind: ProviderKind;
   tools: Map<string, ToolSpec>;
   system: string;
   signal: AbortSignal;
@@ -127,12 +183,22 @@ interface RunContext {
   close: () => Promise<unknown>;
 }
 
-async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<RunContext> {
+async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<RunContext> {
+  let thread = threadRow;
   const emit = (e: RunEvent) => publish(thread.id, e);
-  if (!thread.providerConfigId) throw new ApiError(400, "This chat's model provider was deleted. Start a new chat.");
-  const [pc] = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.id, thread.providerConfigId));
-  if (!pc) throw new ApiError(400, "Model provider not found");
-  const provider = makeProvider(pc.kind as ProviderKind, {
+  let [pc] = thread.providerConfigId
+    ? await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.id, thread.providerConfigId))
+    : [];
+  if (!pc) {
+    // The chat's model was removed: carry on with the user's default one, history and all.
+    pc = (await fallbackProvider(thread.userId)) ?? undefined;
+    if (!pc) throw new ApiError(400, "This chat's model was removed and no other model is set up. Add one in Settings, then send a message to continue.");
+    await moveThread(thread.id, thread.providerConfigId, pc);
+    thread = { ...thread, providerConfigId: pc.id, providerKind: pc.kind };
+    emit({ type: "notice", text: `This chat's model was removed, so it continues with ${pc.label} · ${pc.model}.` });
+  }
+  const kind = pc.kind as ProviderKind;
+  const provider = makeProvider(kind, {
     apiKey: pc.secretId ? await getSecret(thread.userId, pc.secretId) : "",
     baseUrl: pc.baseUrl,
     model: pc.model,
@@ -147,8 +213,8 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
     if (project?.gatewayId) {
       const gateway = await GatewayClient.forGateway(thread.userId, project.gatewayId);
       const env = { projectId: project.id, envId: project.envId, gateway };
-      specs.push(...environmentTools(env, ghToken));
-      if (isStudioImage(project.image)) specs.push(...skillTools(env));
+      const envSpecs = [...environmentTools(env, ghToken), ...skillTools(env)];
+      specs.push(...(project.autoApprove ? autoApproveWrites(envSpecs) : envSpecs));
     }
   }
   let server: { label: string; mode: "ask" | "auto" | "off"; hostExec: boolean } | null = null;
@@ -172,9 +238,12 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
   return {
     thread,
     provider,
+    kind,
     tools: new Map(specs.map((s) => [s.name, s])),
     system: systemPrompt({
-      project: project ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir, image: project.image } : null,
+      project: project
+        ? { name: project.name, repoUrl: project.repoUrl, repoDir: project.repoDir, image: project.image, autoApprove: project.autoApprove }
+        : null,
       github: !!ghToken,
       mcp: mcp.connections.map((c) => c.connectorName),
       apis: apis.map((a) => ({ name: a.name, description: a.description })),
@@ -279,7 +348,7 @@ async function loop(ctx: RunContext, resumeMessageId: string | null) {
     ctx.emit({ type: "turn_start" });
     const result = await ctx.provider.runTurn({
       system: ctx.system,
-      history: await loadHistory(ctx.thread.id),
+      history: await loadHistory(ctx.thread.id, ctx.kind),
       tools: [...ctx.tools.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
       signal: ctx.signal,
       emit: ctx.emit,

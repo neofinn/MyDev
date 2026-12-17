@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
@@ -7,7 +7,10 @@ import { ApiError, body, route } from "@/lib/server/http";
 
 export const GET = route(async (req: Request) => {
   const user = await requireUser(req);
-  const projectId = new URL(req.url).searchParams.get("projectId");
+  const params = new URL(req.url).searchParams;
+  const projectId = params.get("projectId");
+  // scope=chats: plain chats only (no project), as listed in the side menu.
+  const chatsOnly = params.get("scope") === "chats";
   const threads = await db
     .select({
       id: schema.threads.id,
@@ -15,11 +18,12 @@ export const GET = route(async (req: Request) => {
       status: schema.threads.status,
       projectId: schema.threads.projectId,
       projectName: schema.projects.name,
+      kind: schema.threads.kind,
       updatedAt: schema.threads.updatedAt,
     })
     .from(schema.threads)
     .leftJoin(schema.projects, eq(schema.projects.id, schema.threads.projectId))
-    .where(and(eq(schema.threads.userId, user.id), projectId ? eq(schema.threads.projectId, projectId) : undefined))
+    .where(and(eq(schema.threads.userId, user.id), projectId ? eq(schema.threads.projectId, projectId) : undefined, chatsOnly ? isNull(schema.threads.projectId) : undefined))
     .orderBy(desc(schema.threads.updatedAt))
     .limit(100);
   return NextResponse.json({ threads });

@@ -34,6 +34,7 @@ export default function Projects() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("new")) setCreating(true);
     api<{ projects: Project[] }>("/api/projects").then((r) => setProjects(r.projects));
     api<{ gateways: Gateway[] }>("/api/gateways").then((r) => {
       setGateways(r.gateways);

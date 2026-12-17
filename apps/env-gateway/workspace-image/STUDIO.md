@@ -8,6 +8,7 @@ This environment has the tools for making videos and doing marketing research:
 | reanimate | Clones an animation (site URL, screen recording, gif, Lottie) frame by frame into code | `bun /opt/skills/reanimate/scripts/<script>.ts` (see its SKILL.md) |
 | Marketing skills (53) | Playbooks: reverse-engineer a competitor's growth, copywriting, SEO, ads, launch, pricing... | read the skill, then follow it |
 | Agent Reach | Read-only reading of the web, YouTube transcripts, GitHub, Reddit, V2EX, Bilibili... | `agent-reach read <url>`, `agent-reach channels`, `agent-reach <channel> <action>` |
+| last30days | Research what people said about a topic in the last 30 days (Reddit, Hacker News, Polymarket, GitHub with no key; more sources with keys) and write a cited brief | read `/opt/skills/last30days/SKILL.md`, then follow it (Python 3.12 is `python3.12`) |
 | ffmpeg, Chromium | Cutting, transcoding, screenshots | `ffmpeg`, Playwright with `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` |
 
 Skills live in `/opt/skills/<name>/SKILL.md`; `/opt/skills/INDEX.md` lists them. Read the skill before
@@ -19,6 +20,9 @@ Rules for this environment:
   or any cloud renderer, and don't upload the user's footage anywhere, unless the user asks for it.
 - Agent Reach is read-only. Don't set up its login channels (they copy browser cookies) unless the user
   asks and gives them in the environment themselves. Never ask for passwords.
+- last30days works with no keys. Its optional keys (ScrapeCreators, X, Brave...) go in
+  `~/.config/last30days/.env` only if the user adds them; never ask for them in chat, and don't run its
+  X/browser-cookie login unless the user asks.
 - Work in `/workspace`; put renders in `/workspace/renders/`.
 - Mark every guess as **inference**, and keep it apart from what you saw.
 
@@ -39,7 +43,8 @@ Build in this order, and finish each step before the next:
 
 1. Run the `reverse-engineer-marketing` skill on the company: its `playbook.md` gives the dated log of
    the company's moves.
-2. Use Agent Reach for its public footprint: posts, comments, Reddit threads, reviews, YouTube transcripts.
+2. Use Agent Reach for its public footprint: posts, comments, Reddit threads, reviews, YouTube transcripts,
+   and the `last30days` skill for what people said about it this month.
 3. Merge both into one timeline. Keep a play only when the company's moves and the audience's reaction
    agree. Mark inference and gaps.
 4. Rank the plays by what the user's company can ship this month with its budget, channels and team

@@ -39,7 +39,8 @@ function InputPreview({ call }: { call: ToolCallView }) {
   return <pre className="max-h-48 overflow-auto rounded-lg bg-black/50 p-2 font-mono text-[12px] text-zinc-300">{JSON.stringify(call.input, null, 2)}</pre>;
 }
 
-export function ToolCard({ call, liveOutput }: { call: ToolCallView; liveOutput?: string }) {
+/** compact: a slim row inside a folded group of steps (no box until opened). */
+export function ToolCard({ call, liveOutput, compact }: { call: ToolCallView; liveOutput?: string; compact?: boolean }) {
   const pending = call.status === "pending_approval";
   const [open, setOpen] = useState(pending);
   const [busy, setBusy] = useState(false);
@@ -68,16 +69,26 @@ export function ToolCard({ call, liveOutput }: { call: ToolCallView; liveOutput?
     ? call.risk === "destructive"
       ? "border-red-500/60 bg-red-950/30"
       : "border-amber-500/50 bg-amber-950/20"
-    : "border-white/10 bg-zinc-900/60";
+    : compact
+      ? open
+        ? "border-white/10 bg-zinc-900/60"
+        : "border-transparent"
+      : "border-white/10 bg-zinc-900/60";
 
   return (
     <div className={cx("rounded-2xl border", border)}>
-      <button className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left" onClick={() => setOpen((o) => !o)}>
-        <span className={cx("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[13px]", call.risk === "read" ? "bg-white/10" : call.risk === "write" ? "bg-amber-500/20" : "bg-red-500/25")}>
+      <button className={cx("flex w-full items-center gap-2.5 text-left", compact ? "px-2 py-1.5" : "px-3 py-2.5")} onClick={() => setOpen((o) => !o)}>
+        <span className={cx("flex shrink-0 items-center justify-center rounded-lg", compact ? "h-6 w-6 text-[11px]" : "h-7 w-7 text-[13px]", call.risk === "read" ? "bg-white/10" : call.risk === "write" ? "bg-amber-500/20" : "bg-red-500/25")}>
           {isCommand ? "›_" : call.name.startsWith("mcp_") ? "⧉" : call.name.startsWith("github") || call.name.startsWith("git_") ? "⎇" : "▤"}
         </span>
-        <span className={cx("min-w-0 flex-1 truncate text-[14px]", isCommand && "font-mono text-[13px]")}>{call.title}</span>
-        {call.status === "running" ? <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" /> : <Badge tone={s.tone}>{s.label}</Badge>}
+        <span className={cx("min-w-0 flex-1 truncate", compact ? "text-[13px] text-zinc-300" : "text-[14px]", isCommand && (compact ? "font-mono text-[12px]" : "font-mono text-[13px]"))}>{call.title}</span>
+        {call.status === "running" ? (
+          <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
+        ) : compact ? (
+          call.status === "failed" || call.status === "denied" ? <Badge tone={s.tone}>{s.label}</Badge> : null
+        ) : (
+          <Badge tone={s.tone}>{s.label}</Badge>
+        )}
       </button>
 
       {open && (
