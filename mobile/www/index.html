@@ -1,6 +1,105 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>RelayDock</title>
-<style>html,body{margin:0;height:100%;background:#09090b;color:#e4e4e7;font:16px -apple-system,system-ui,sans-serif;display:grid;place-items:center}</style></head>
-<body><p>Opening RelayDock…</p></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<title>RelayDock</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="app.css">
+<script src="vendor/config.js"></script>
+</head>
+<body>
+<!-- Start: Sign up (set up a server on your own VPS) or Sign in (a server that's already running) -->
+<section id="welcome" class="screen">
+  <div class="hero">
+    <img src="vendor/icon.png" alt="" class="logo">
+    <h1 data-app-name>RelayDock</h1>
+    <p class="muted">Your AI coding workspace, on your own server.</p>
+  </div>
+  <div class="actions">
+    <div id="resume" class="card hidden">
+      <p class="muted small">Last used</p>
+      <p id="resume-url" class="mono"></p>
+      <button class="primary" id="resume-go">Open</button>
+    </div>
+    <button class="primary" data-go="signup">Sign up</button>
+    <p class="muted small center">Sets everything up on your VPS. You need its IP address and root login.</p>
+    <button class="secondary" data-go="signin">Sign in</button>
+    <p class="muted small center">Use a server that's already set up, yours or one you were invited to.</p>
+  </div>
+</section>
+
+<section id="signin" class="screen hidden">
+  <header><button class="back" data-go="welcome" aria-label="Back">‹</button><h2>Sign in</h2></header>
+  <form id="signin-form" class="form" autocomplete="on">
+    <label>Server<input name="server" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required placeholder="https://your.server"></label>
+    <label>Email<input name="email" type="email" autocomplete="email" autocapitalize="off" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="error" id="signin-error"></p>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+</section>
+
+<section id="signup" class="screen hidden">
+  <header><button class="back" data-go="welcome" aria-label="Back">‹</button><h2>Sign up</h2></header>
+  <form id="signup-form" class="form" autocomplete="off">
+    <h3>Your account</h3>
+    <label>Email<input name="email" type="email" autocomplete="email" autocapitalize="off" required></label>
+    <label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" required><span class="hint">At least 10 characters. You sign in with this.</span></label>
+    <h3>Your VPS</h3>
+    <p class="muted small">Ubuntu 22.04 or 24.04, at least 4 GB of memory, with ports 22, 80 and 443 open. The app connects to it over SSH and installs everything. Your VPS login stays on this phone.</p>
+    <label>IP address<input name="host" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required placeholder="203.0.113.10"></label>
+    <div class="row">
+      <label>Username<input name="username" autocapitalize="off" autocorrect="off" spellcheck="false" value="root" required></label>
+      <label class="narrow">SSH port<input name="port" inputmode="numeric" value="22" required pattern="[0-9]{1,5}"></label>
+    </div>
+    <div class="seg" role="radiogroup">
+      <label><input type="radio" name="auth" value="password" checked><span>Password</span></label>
+      <label><input type="radio" name="auth" value="key"><span>Private key</span></label>
+    </div>
+    <label data-auth="password">VPS password<input name="sshPassword" type="password" autocomplete="off"></label>
+    <label data-auth="key" class="hidden">Private key<textarea name="privateKey" rows="5" spellcheck="false" autocapitalize="off" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>
+    <label data-auth="key" class="hidden">Key passphrase (if it has one)<input name="passphrase" type="password" autocomplete="off"></label>
+    <h3>Web address</h3>
+    <label>Domain (optional)<input name="domain" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="relay.yourdomain.com"><span class="hint" id="domain-hint">Leave empty to get a free address for your IP. For your own domain, point its A record at the IP first.</span></label>
+    <p class="error" id="signup-error"></p>
+    <button class="primary" type="submit">Set up my server</button>
+  </form>
+  <div id="no-ssh" class="form hidden">
+    <p>Setting up a server from the phone works in the Android app. On this device, open your VPS's console and run:</p>
+    <pre class="mono cmd" id="no-ssh-cmd"></pre>
+    <p class="muted small">Then come back and Sign in.</p>
+  </div>
+</section>
+
+<!-- Setup: a live terminal on the VPS while the installer runs -->
+<section id="setup" class="screen hidden">
+  <header>
+    <button class="back" id="setup-back" aria-label="Back">‹</button>
+    <div><h2>Setting up your server</h2><p class="muted small" id="setup-target"></p></div>
+  </header>
+  <ol class="steps" id="steps">
+    <li data-step="connect">Connect to the VPS</li>
+    <li data-step="install">Install and start the engine (5–15 min)</li>
+    <li data-step="https">Wait for the web address and its certificate</li>
+    <li data-step="account">Create your account</li>
+  </ol>
+  <p class="status" id="setup-status"></p>
+  <div class="term-wrap"><div id="term"></div></div>
+  <div class="keys" id="keys">
+    <button data-key="ctrl-c">Ctrl-C</button>
+    <button data-key="tab">Tab</button>
+    <button data-key="up">↑</button>
+    <button data-key="down">↓</button>
+    <button data-key="esc">Esc</button>
+    <button id="setup-retry" class="hidden">Try again</button>
+  </div>
+  <p class="muted small center">Keep the app open until it's done. This terminal is live: you can type commands on your VPS.</p>
+</section>
+
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="app.js"></script>
+</body>
 </html>
