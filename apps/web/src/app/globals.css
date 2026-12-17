@@ -29,3 +29,6 @@ pre,
 code {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
+
+@keyframes fade { from { opacity: 0 } }
+@keyframes slide { from { transform: translateX(-100%) } }

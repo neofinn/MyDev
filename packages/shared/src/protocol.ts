@@ -106,5 +106,26 @@ export const HostExecRequest = z.object({
 });
 export type HostExecRequest = z.infer<typeof HostExecRequest>;
 
+/**
+ * One chunk of a file uploaded to the host for the server technician (videos, zipped repos...). Chunks are sent in
+ * order; offset 0 starts the file, later offsets must equal its current size. Files land in the gateway's uploads
+ * directory as <uploadId>/<name>.
+ */
+export const HostUploadRequest = z.object({
+  uploadId: z.string().regex(/^[a-z0-9-]{8,64}$/, "bad upload id"),
+  name: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^/\\\0]+$/, "file name without slashes")
+    .refine((n) => n !== "." && n !== "..", "bad file name"),
+  offset: z.number().int().min(0),
+  /** The chunk, base64 (at most 6 MB of data). */
+  data: z.string().max(8_400_000),
+});
+export type HostUploadRequest = z.infer<typeof HostUploadRequest>;
+export const HostUploadResponse = z.object({ path: z.string(), size: z.number() });
+export type HostUploadResponse = z.infer<typeof HostUploadResponse>;
+
 export const HostInfo = z.object({ hostExec: z.boolean() });
 export type HostInfo = z.infer<typeof HostInfo>;

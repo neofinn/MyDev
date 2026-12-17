@@ -14,6 +14,8 @@ import {
 import { imageAllowed, type GatewayConfig } from "./config.js";
 
 const LABEL = "dev.relaydock.env";
+/** Where server-wide skills appear inside an environment. */
+export const SERVER_SKILLS_PATH = "/opt/server-skills";
 const names = (id: string) => ({ container: `rd-${id}`, network: `rd-${id}-net`, volume: `rd-${id}-ws` });
 
 export class HttpError extends Error {
@@ -140,6 +142,8 @@ export class EnvironmentManager {
       HostConfig: {
         NetworkMode: n.network,
         Mounts: [{ Type: "volume", Source: n.volume, Target: WORKSPACE_ROOT }],
+        // Skills the server technician installed for every project (created on the host if missing).
+        ...(this.cfg.serverSkillsDir ? { Binds: [`${this.cfg.serverSkillsDir}:${SERVER_SKILLS_PATH}:ro`] } : {}),
         CapDrop: ["ALL"],
         SecurityOpt: ["no-new-privileges:true"],
         PidsLimit: this.cfg.pidsLimit,

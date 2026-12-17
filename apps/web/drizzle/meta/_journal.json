@@ -29,6 +29,13 @@
       "when": 1797451875985,
       "tag": "0003_members_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797456676395,
+      "tag": "0004_project_auto_approve",
+      "breakpoints": true
     }
   ]
 }

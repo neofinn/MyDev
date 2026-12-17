@@ -23,6 +23,20 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   return NextResponse.json({ project: { ...project, envState: env?.state ?? project.envState }, environment: env, gatewayError });
 });
 
+export const PATCH = route(async (req: Request, ctx: Ctx) => {
+  const user = await requireUser(req);
+  const { id } = await ctx.params;
+  const project = await loadProject(user.id, id);
+  const b = await body(req, z.object({ autoApprove: z.boolean().optional(), name: z.string().min(1).max(80).optional() }));
+  const [row] = await db
+    .update(schema.projects)
+    .set({ ...(b.autoApprove !== undefined && { autoApprove: b.autoApprove }), ...(b.name && { name: b.name }), updatedAt: new Date() })
+    .where(eq(schema.projects.id, project.id))
+    .returning();
+  await audit(user.id, "project.update", id, b);
+  return NextResponse.json({ project: row });
+});
+
 /** Deleting a project destroys its environment and workspace volume: the client must echo the project name. */
 export const DELETE = route(async (req: Request, ctx: Ctx) => {
   const user = await requireUser(req);

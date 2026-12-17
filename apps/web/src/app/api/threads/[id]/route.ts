@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/server/auth";
 import { ApiError, body, route, type Ctx } from "@/lib/server/http";
 import { loadThread } from "@/lib/server/threads";
 import { buildTimeline } from "@/lib/server/agent/timeline";
+import { switchThreadProvider } from "@/lib/server/agent/runner";
 
 export const GET = route(async (req: Request, ctx: Ctx) => {
   const user = await requireUser(req);
@@ -13,7 +14,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   const thread = await loadThread(user.id, id);
   const [provider] = thread.providerConfigId
     ? await db
-        .select({ label: schema.providerConfigs.label, model: schema.providerConfigs.model })
+        .select({ id: schema.providerConfigs.id, label: schema.providerConfigs.label, model: schema.providerConfigs.model })
         .from(schema.providerConfigs)
         .where(eq(schema.providerConfigs.id, thread.providerConfigId))
     : [];
@@ -25,7 +26,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
     provider: provider ?? null,
     project: project ?? null,
     gatewayId: thread.kind === "technician" ? thread.gatewayId : null,
-    timeline: await buildTimeline(thread.id, thread.providerKind),
+    timeline: await buildTimeline(thread.id),
   });
 });
 
@@ -33,8 +34,10 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
   await loadThread(user.id, id);
-  const b = await body(req, z.object({ title: z.string().min(1).max(120) }));
-  await db.update(schema.threads).set({ title: b.title }).where(eq(schema.threads.id, id));
+  const b = await body(req, z.object({ title: z.string().min(1).max(120).optional(), providerConfigId: z.string().uuid().optional() }));
+  if (b.title) await db.update(schema.threads).set({ title: b.title }).where(eq(schema.threads.id, id));
+  // Another model for this chat: it carries on with the whole conversation.
+  if (b.providerConfigId) await switchThreadProvider(user.id, id, b.providerConfigId);
   return NextResponse.json({ ok: true });
 });
 

@@ -6,6 +6,7 @@ import {
   ExecRequest,
   GitCloneRequest,
   HostExecRequest,
+  HostUploadRequest,
   ListFilesRequest,
   ReadFileRequest,
   WriteFileRequest,
@@ -14,7 +15,7 @@ import {
 import { authenticate, NonceCache } from "./auth.js";
 import type { GatewayConfig } from "./config.js";
 import { EnvironmentManager, HttpError } from "./docker.js";
-import { hostExec } from "./host.js";
+import { hostExec, hostUpload } from "./host.js";
 import type Docker from "dockerode";
 
 const MAX_BODY = 12 * 1024 * 1024;
@@ -88,6 +89,12 @@ export function createGatewayServer(cfg: GatewayConfig, envs: EnvironmentManager
           res.on("close", () => ac.abort());
           log.info?.(`[gateway] host exec: ${r.command.slice(0, 200)}`);
           return streamFrames(res, hostExec(docker, cfg, r, ac.signal));
+        }
+        if (method === "POST" && parts[2] === "upload" && parts.length === 3) {
+          if (!docker) throw new HttpError(403, "Uploads to the server are not available");
+          const r = parse(HostUploadRequest, body);
+          log.info?.(`[gateway] host upload: ${r.uploadId}/${r.name} @${r.offset}`);
+          return json(res, 200, await hostUpload(docker, cfg, r));
         }
         throw new HttpError(404, "Not found");
       }

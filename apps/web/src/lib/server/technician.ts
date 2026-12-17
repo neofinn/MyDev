@@ -15,7 +15,8 @@ export async function technicianThread(userId: string, gatewayId: string, { fres
       .where(and(eq(schema.threads.userId, userId), eq(schema.threads.kind, "technician"), eq(schema.threads.gatewayId, gatewayId)))
       .orderBy(desc(schema.threads.updatedAt))
       .limit(1);
-    if (existing && existing.providerConfigId) return existing;
+    // Kept even when its model was removed: the next run carries on with the default model.
+    if (existing) return existing;
   }
   const providers = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.userId, userId));
   const provider = providers.find((p) => p.isDefault) ?? providers[0];

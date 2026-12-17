@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { MenuButton } from "./Drawer";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
 export function cx(...c: Array<string | false | null | undefined>) {
@@ -63,10 +63,12 @@ export function Header({ title, back, right }: { title: ReactNode; back?: string
   return (
     <header className="sticky top-0 z-20 border-b border-white/5 bg-zinc-950/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="flex h-12 items-center gap-2 px-3">
-        {back && (
+        {back ? (
           <Link href={back} className="-ml-1 flex h-10 w-10 items-center justify-center rounded-full text-sky-400 active:bg-white/5" aria-label="Back">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M15 18l-6-6 6-6" /></svg>
           </Link>
+        ) : (
+          <MenuButton />
         )}
         <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{title}</h1>
         {right}
@@ -75,38 +77,8 @@ export function Header({ title, back, right }: { title: ReactNode; back?: string
   );
 }
 
-const tabs = [
-  { href: "/", label: "Chats", icon: "M4 5h16v10H8l-4 4V5z" },
-  { href: "/projects", label: "Projects", icon: "M3 7l9-4 9 4-9 4-9-4zm0 5l9 4 9-4M3 17l9 4 9-4" },
-  { href: "/settings", label: "Settings", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zm7.4-3a7.4 7.4 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 00-2-1.2L14.5 3h-4l-.4 2.6a7.5 7.5 0 00-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 000 2.4l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 002 1.2l.4 2.6h4l.4-2.6a7.5 7.5 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z" },
-];
-
-export function TabBar() {
-  const path = usePathname();
-  return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/5 bg-zinc-950/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
-      <div className="mx-auto flex max-w-2xl">
-        {tabs.map((t) => {
-          const active = t.href === "/" ? path === "/" : path.startsWith(t.href);
-          return (
-            <Link key={t.href} href={t.href} className={cx("flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px]", active ? "text-sky-400" : "text-zinc-500")}>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d={t.icon} /></svg>
-              {t.label}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
-  );
-}
-
-export function Page({ children, tabs = true }: { children: ReactNode; tabs?: boolean }) {
-  return (
-    <>
-      <main className={cx("mx-auto w-full max-w-2xl", tabs && "pb-[calc(env(safe-area-inset-bottom)+72px)]")}>{children}</main>
-      {tabs && <TabBar />}
-    </>
-  );
+export function Page({ children }: { children: ReactNode }) {
+  return <main className="mx-auto w-full max-w-2xl pb-[calc(env(safe-area-inset-bottom)+24px)]">{children}</main>;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {

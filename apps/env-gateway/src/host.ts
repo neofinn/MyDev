@@ -1,6 +1,6 @@
 import type Docker from "dockerode";
 import { PassThrough } from "node:stream";
-import type { ExecFrame, HostExecRequest } from "@relaydock/shared";
+import type { ExecFrame, HostExecRequest, HostUploadRequest, HostUploadResponse } from "@relaydock/shared";
 import type { GatewayConfig } from "./config.js";
 import { HttpError } from "./docker.js";
 
@@ -113,6 +113,61 @@ export async function* hostExec(
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", kill);
+    await container.remove({ force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Append one chunk of an upload to <uploadsDir>/<uploadId>/<name> on the host, through a short-lived helper container
+ * with only that directory mounted (no privileges, no network). Offset 0 starts the file; any other offset must equal
+ * the file's current size, so a retried or out-of-order chunk can't corrupt it.
+ */
+export async function hostUpload(docker: Docker, cfg: GatewayConfig, req: HostUploadRequest): Promise<HostUploadResponse> {
+  if (!cfg.hostExec) throw new HttpError(403, "Uploads to the server are disabled on this gateway (set RD_HOST_EXEC=1)");
+  const data = Buffer.from(req.data, "base64");
+  if (data.length > 6 * 1024 * 1024) throw new HttpError(413, "Chunk larger than 6 MB");
+  const script = [
+    'set -e; mkdir -p "/up/$RD_ID"; f="/up/$RD_ID/$RD_NAME"',
+    'if [ "$RD_OFFSET" = 0 ]; then : > "$f"; fi',
+    'size=$(stat -c %s "$f" 2>/dev/null || echo -1)',
+    'if [ "$size" != "$RD_OFFSET" ]; then echo "offset $RD_OFFSET does not match size $size" >&2; cat >/dev/null; exit 3; fi',
+    'cat >> "$f"; stat -c %s "$f"',
+  ].join("\n");
+  const container = await docker.createContainer({
+    Image: cfg.hostExecImage,
+    Entrypoint: [],
+    Cmd: ["/bin/sh", "-c", script],
+    Env: [`RD_ID=${req.uploadId}`, `RD_NAME=${req.name}`, `RD_OFFSET=${req.offset}`],
+    User: "0:0",
+    Labels: { [HOST_EXEC_LABEL]: "1" },
+    OpenStdin: true,
+    StdinOnce: true,
+    AttachStdin: true,
+    AttachStdout: true,
+    AttachStderr: true,
+    Tty: false,
+    HostConfig: { NetworkMode: "none", Binds: [`${cfg.uploadsDir}:/up`], CapDrop: ["ALL"], CapAdd: ["CHOWN", "DAC_OVERRIDE", "FOWNER"], AutoRemove: false },
+  });
+  try {
+    const stream = await container.attach({ stream: true, hijack: true, stdin: true, stdout: true, stderr: true });
+    let stdout = "";
+    let stderr = "";
+    const out = new PassThrough().on("data", (c: Buffer) => (stdout += c.toString("utf8")));
+    const err = new PassThrough().on("data", (c: Buffer) => (stderr += c.toString("utf8")));
+    docker.modem.demuxStream(stream, out, err);
+    const ended = new Promise<void>((resolve) => {
+      stream.on("end", resolve);
+      stream.on("close", resolve);
+      stream.on("error", () => resolve());
+    });
+    await container.start();
+    stream.end(data);
+    const { StatusCode } = (await container.wait()) as { StatusCode: number };
+    await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
+    if (StatusCode === 3) throw new HttpError(409, stderr.trim() || "Chunk out of order");
+    if (StatusCode !== 0) throw new HttpError(500, stderr.trim() || `Upload failed (exit ${StatusCode})`);
+    return { path: `${cfg.uploadsDir}/${req.uploadId}/${req.name}`, size: Number(stdout.trim().split("\n").pop()) };
+  } finally {
     await container.remove({ force: true }).catch(() => {});
   }
 }
