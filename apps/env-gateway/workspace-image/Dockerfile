@@ -1,5 +1,5 @@
 # Images for RelayDock project environments.
-#   workspace (default): Node, Python, git, build tools.
+#   workspace (default): Node, Python, git, build tools, and Anthropic's open-source skills in /opt/skills.
 #   mobile: workspace + Node 24, JDK 21, Android SDK, Capacitor/Expo CLIs, for building Android and iOS apps.
 #   studio: workspace + ffmpeg, Chromium, bun, uv and the video/marketing tools and skills (HyperFrames, reanimate,
 #           marketingskills, Agent Reach) at pinned versions, for making videos and marketing research.
@@ -15,6 +15,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable \
     && mkdir -p /workspace && chown 1000:1000 /workspace
+
+# Anthropic's open-source skills (Apache 2.0, github.com/anthropics/skills), pinned to a commit, in every environment:
+# documents (docx, pdf, pptx, xlsx), frontend-design, webapp-testing, mcp-builder, claude-api, art and theming.
+# Left out: doc-coauthoring (no license file), brand-guidelines (Anthropic's own branding), academy-guide and
+# discernment-nudge (about using Claude itself). Plus the Python libraries the document skills' scripts import.
+ARG ANTHROPIC_SKILLS_REF=c82f95bc9d46711013adb11f692bcd915f559ce0
+COPY skills-index.sh /opt/relaydock/skills-index.sh
+RUN set -e; mkdir -p /opt/skills /tmp/as && cd /tmp/as \
+    && git init -q && git fetch -q --depth 1 https://github.com/anthropics/skills "$ANTHROPIC_SKILLS_REF" && git checkout -q FETCH_HEAD \
+    && for n in algorithmic-art canvas-design claude-api docx frontend-design internal-comms mcp-builder pdf pptx \
+                skill-creator slack-gif-creator theme-factory web-artifacts-builder webapp-testing xlsx; do \
+         cp -r "skills/$n" /opt/skills/; done \
+    && cp THIRD_PARTY_NOTICES.md /opt/skills/ANTHROPIC_THIRD_PARTY_NOTICES.md \
+    && cd / && rm -rf /tmp/as \
+    && pip install --no-cache-dir --break-system-packages \
+         pypdf pdfplumber reportlab python-docx python-pptx openpyxl pandas pillow \
+    && sh /opt/relaydock/skills-index.sh /opt/skills > /opt/skills/INDEX.md \
+    && chmod -R a+rX /opt/skills
 
 # The base image already has user `node` with uid/gid 1000; environments run as 1000:1000.
 ENV HOME=/workspace NPM_CONFIG_PREFIX=/workspace/.npm-global PATH=/workspace/.npm-global/bin:$PATH
