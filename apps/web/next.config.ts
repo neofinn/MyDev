@@ -10,6 +10,9 @@ const securityHeaders = [
 
 const config: NextConfig = {
   output: "standalone",
+  // A stamp baked into this build (client and server alike): an open app compares it with the server's to notice it
+  // is running an older build after an update and reload itself.
+  env: { RD_BUILD_STAMP: String(Date.now()) },
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["postgres"],
