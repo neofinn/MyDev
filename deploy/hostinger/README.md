@@ -98,6 +98,8 @@ For nginx use `proxy_pass http://127.0.0.1:3100;` with `proxy_buffering off;`. Y
 | Restore | `gunzip -c backups/FILE.sql.gz \| docker compose exec -T db psql -U relaydock relaydock` |
 | Stop / start | `docker compose stop` / `docker compose up -d` |
 | Technician report | `./technician.sh status` |
+| Skills for every project | `./skills.sh add <repo URL, folder or .zip> [names]`, `./skills.sh list`, `./skills.sh remove <name>` |
+| Read a video (transcript) | `./watch-video.sh <file or URL> [language]` (needs the studio image: `./enable-studio.sh`) |
 | Remove RelayDock from this server | `sudo ./uninstall.sh` (see below) |
 
 ### The technician
@@ -121,7 +123,16 @@ environment gateways → This VPS → Technician**:
 | Auto | run | run | wait for your approval |
 | Off | – | – | – |
 
-You can also open the technician yourself and ask it anything about the server. To remove the AI technician's
+You can also open the technician yourself (menu → **Technician**) and ask it anything about the server.
+
+**Skills for every project.** In the technician chat you can paste a repository link, or tap 📎 to send a video or a
+zipped repository from your phone (files go to `/var/lib/relaydock/uploads`). The technician reads a video through its
+transcript (`watch-video.sh`: the video's subtitles, or speech to text with whisper.cpp on the server; nothing is sent
+anywhere), finds the skills it recommends, and installs them with `skills.sh` into `/var/lib/relaydock/skills`. Every
+project environment sees them at `/opt/server-skills`: new environments mount the folder, and `skills.sh` copies it into
+environments that are running. The agent in each project loads them with `use_skill`, next to the built-in skills in
+`/opt/skills`. YouTube often refuses downloads from servers; then attach the video file instead of the link. Skills that
+need a program the environment images don't have need a change to the images in the repository. To remove the AI technician's
 access to the server entirely, set `RD_HOST_EXEC=0` in `.env` and run `docker compose up -d`.
 
 ### Moving to another server

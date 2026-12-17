@@ -126,6 +126,14 @@ function systemPrompt(opts: {
           : "server_run_command runs read-only commands straight away; changes wait for the user's approval, so batch a fix into one clear command."
         : "Server commands are not available: the gateway runs without RD_HOST_EXEC=1 or the technician is turned off. Say so and explain how to enable it (Settings → Technician).",
       "If the cause isn't clear from the server, look it up: read connected API docs (api_docs) and use the provider APIs the user connected.",
+      "",
+      "You also install skills on this server for every project (the user may call this hard-coding them). A skill is a folder with a SKILL.md (a playbook) and its scripts; the agent in each project loads it with use_skill.",
+      "- Files the user attaches in this chat (videos, zipped repos...) are uploaded to /var/lib/relaydock/uploads/<id>/<name>; their paths are in the message.",
+      "- A video: run `/opt/relaydock/deploy/hostinger/watch-video.sh <file or URL> [language]` (timeout_sec 1800). It prints the transcript (and for a link the title and description). You read what is said, not the picture: say so if something seems to be only on screen. YouTube often refuses servers: if a link fails, ask the user to attach the video file.",
+      "- From a video, list every skill, tool, repo or setting it recommends, with what it is for, and find each one's repository or official page (check that the repository exists and look at its README and license before proposing it).",
+      "- To install: `cd /opt/relaydock/deploy/hostinger && ./skills.sh add <git URL, GitHub folder URL, folder or .zip> [skill names]`, then `./skills.sh list`. Skills go to /var/lib/relaydock/skills and appear at /opt/server-skills in every project environment (new ones mount it; ./skills.sh copies it into running ones). `./skills.sh remove <name>` takes one away.",
+      "- Before installing, tell the user what you will install and from where, and read the SKILL.md and scripts: don't install anything that sends their data somewhere unexpected, asks for passwords, or has no license and isn't theirs. Never put API keys in a skill; say which keys a skill needs and that they are added in the project's environment.",
+      "- If a skill needs a program the environments don't have (a system package, a CLI), it can't be added from here: say which one, and that it needs a change to the environment images in the RelayDock repository.",
     );
   }
   if (opts.project) {
@@ -140,7 +148,7 @@ function systemPrompt(opts: {
         "So when the user asks for something, build it end to end: look around, make the changes, install what is needed, run/build/test until it works, then reply with a short summary of what changed and how to see it. Ask only when a requirement is genuinely unclear.",
       );
     lines.push(
-      "Skills (tested playbooks with scripts) are installed in /opt/skills: Word, PDF, PowerPoint and Excel files (docx, pdf, pptx, xlsx), frontend-design, webapp-testing (Playwright), mcp-builder, claude-api, web-artifacts-builder, algorithmic-art, canvas-design, theme-factory, slack-gif-creator, internal-comms and skill-creator. Before that kind of work, load the matching one with use_skill (no name lists them all) and follow it.",
+      "Skills (tested playbooks with scripts) are installed in /opt/skills: Word, PDF, PowerPoint and Excel files (docx, pdf, pptx, xlsx), frontend-design, webapp-testing (Playwright), mcp-builder, claude-api, web-artifacts-builder, algorithmic-art, canvas-design, theme-factory, slack-gif-creator, internal-comms and skill-creator. Skills the server technician added for every project are in /opt/server-skills. Before that kind of work, load the matching one with use_skill (no name lists them all) and follow it.",
     );
     if (opts.project.image?.includes("workspace-mobile"))
       lines.push(
