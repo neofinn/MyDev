@@ -11,6 +11,8 @@ import {
   type GitCloneRequest,
   type HostExecRequest,
   type HostInfo,
+  type HostUploadRequest,
+  type HostUploadResponse,
   type ListFilesResponse,
   type ReadFileResponse,
 } from "@relaydock/shared";
@@ -114,6 +116,10 @@ export class GatewayClient {
   /** Run a command on the gateway's host (root) for the server technician. */
   async *hostExec(req: HostExecRequest, signal?: AbortSignal) {
     yield* this.frames(await this.request("POST", "v1/host/exec", req, signal));
+  }
+  /** Append a chunk of a file to the gateway host's uploads directory, for the server technician. */
+  hostUpload(req: HostUploadRequest) {
+    return this.json<HostUploadResponse>("POST", "v1/host/upload", req);
   }
   async *clone(id: string, req: GitCloneRequest, signal?: AbortSignal) {
     yield* this.frames(await this.request("POST", `v1/environments/${id}/git/clone`, req, signal));

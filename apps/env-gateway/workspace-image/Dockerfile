@@ -83,8 +83,19 @@ ARG YT_DLP_VERSION=2026.12.12
 ENV HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
     BUN_INSTALL=/opt/bun UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_INSTALL_DIR=/opt/uv-python
 ENV PATH=/workspace/.npm-global/bin:/opt/bun/bin:$PATH
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-noto-color-emoji fonts-liberation \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg cmake fonts-noto-color-emoji fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
+# whisper.cpp for speech to text (hyperframes transcribe, the technician's watch-video.sh), built once here at the
+# version HyperFrames pins instead of on first use for the build CPU: one portable binary for x86-64 CPUs with AVX2.
+ARG WHISPER_CPP_REF=d1be6fde11ac6e0407606b4e42fe72d34add8037
+RUN set -e; mkdir /tmp/w && cd /tmp/w && git init -q \
+    && git fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp "$WHISPER_CPP_REF" && git checkout -q FETCH_HEAD \
+    && if [ "$(uname -m)" = x86_64 ]; then cpu="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"; else cpu=""; fi \
+    && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF $cpu \
+         -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF >/dev/null \
+    && cmake --build build -j"$(nproc)" --target whisper-cli >/dev/null \
+    && install -m 755 build/bin/whisper-cli /usr/local/bin/whisper-cli && cd / && rm -rf /tmp/w \
+    && whisper-cli --version
 # The HyperFrames CLI, with the chrome-headless-shell build it renders with (at a fixed path, readable by uid 1000).
 RUN npm install -g --prefix /usr/local --cache /tmp/npm-cache "hyperframes@${HYPERFRAMES_VERSION}" && rm -rf /tmp/npm-cache \
     && HOME=/tmp/hf hyperframes browser ensure \
