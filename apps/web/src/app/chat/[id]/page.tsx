@@ -7,6 +7,10 @@ import { Markdown } from "@/components/Markdown";
 import { ToolGroup } from "@/components/ToolGroup";
 import { Badge, ErrorText, Header, cx } from "@/components/ui";
 import { NewChatButton } from "@/components/Drawer";
+import { formatBytes, uploadToServer } from "@/lib/client/upload";
+
+/** A file attached in the technician chat: uploading to the server, then its path there. */
+interface Attachment { key: string; name: string; type: string; size: number; sent: number; path?: string; error?: string }
 
 interface ThreadData {
   thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
@@ -40,6 +44,9 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
   const [notices, setNotices] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploads = useRef(Promise.resolve());
   const bottom = useRef<HTMLDivElement>(null);
   const turn = useRef(0);
 
@@ -140,15 +147,39 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
 
   const pendingCount = items.filter((i) => i.kind === "tool" && i.call.status === "pending_approval").length;
 
+  /** Upload the chosen files to the server one after another (the technician chat only). */
+  function attach(files: FileList | null) {
+    const gatewayId = data?.gatewayId;
+    if (!files?.length || !gatewayId) return;
+    for (const file of Array.from(files)) {
+      const key = crypto.randomUUID();
+      const update = (patch: Partial<Attachment>) => setAttachments((list) => list.map((a) => (a.key === key ? { ...a, ...patch } : a)));
+      setAttachments((list) => [...list, { key, name: file.name, type: file.type, size: file.size, sent: 0 }]);
+      uploads.current = uploads.current.then(() =>
+        uploadToServer(gatewayId, file, (sent) => update({ sent }))
+          .then((r) => update({ path: r.path, sent: file.size }))
+          .catch((e: Error) => update({ error: e.message })),
+      );
+    }
+  }
+
+  const uploading = attachments.some((a) => !a.path && !a.error);
+  const ready = attachments.filter((a) => a.path);
+
   async function send(e?: FormEvent) {
     e?.preventDefault();
-    const text = input.trim();
-    if (!text || sending) return;
+    let text = input.trim();
+    if ((!text && !ready.length) || sending || uploading) return;
+    if (ready.length)
+      text = `${text || "Please look at the attached files."}\n\nAttached (uploaded to the server):\n${ready
+        .map((a) => `- ${a.path} (${a.type || "file"}, ${formatBytes(a.size)})`)
+        .join("\n")}`;
     setSending(true);
     setNotices([]);
     try {
       await api(`/api/threads/${id}/messages`, { body: { text } });
       setInput("");
+      setAttachments([]);
       setStatus("running");
     } catch (e) {
       setError((e as Error).message);
@@ -191,7 +222,11 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
         <div className="mx-auto max-w-2xl space-y-3 px-3 py-4">
           {items.length === 0 && !liveText && (
             <p className="py-16 text-center text-[14px] text-zinc-500">
-              {data?.project ? `Ask anything about ${data.project.name}.` : "Ask anything."}
+              {data?.project
+                ? `Ask anything about ${data.project.name}.`
+                : data?.gatewayId
+                  ? "Ask the technician to check or fix the server, or send it a repo link or a video (📎) with skills to install for every project."
+                  : "Ask anything."}
             </p>
           )}
           {blocks.map((it) => {
@@ -238,7 +273,47 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
             <Badge tone="amber">{pendingCount} action{pendingCount > 1 ? "s" : ""} waiting for approval</Badge>
           </div>
         )}
+        {attachments.length > 0 && (
+          <div className="mx-auto mb-2 flex max-w-2xl flex-wrap gap-1.5">
+            {attachments.map((a) => (
+              <span key={a.key} className={cx("flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[12px]", a.error ? "bg-red-500/15 text-red-300" : "bg-white/10 text-zinc-300")}>
+                <span className="max-w-44 truncate">{a.name}</span>
+                <span className="shrink-0 text-zinc-500">
+                  {a.error ? "failed" : a.path ? formatBytes(a.size) : `${a.size ? Math.floor((a.sent / a.size) * 100) : 0}%`}
+                </span>
+                {(a.path || a.error) && (
+                  <button type="button" onClick={() => setAttachments((l) => l.filter((x) => x.key !== a.key))} aria-label={`Remove ${a.name}`} className="-mr-1 px-1 text-zinc-400">×</button>
+                )}
+              </span>
+            ))}
+            {attachments.find((a) => a.error) && <p className="w-full text-[12px] text-red-300">{attachments.find((a) => a.error)?.error}</p>}
+          </div>
+        )}
         <div className="mx-auto flex max-w-2xl items-end gap-2">
+          {data?.gatewayId && (
+            <>
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-300"
+                aria-label="Attach files (videos, zipped repos...)"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9" />
+                </svg>
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  attach(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          )}
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -249,7 +324,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
               }
             }}
             rows={1}
-            placeholder={pendingCount ? "Reply instead (denies pending actions)…" : "Message"}
+            placeholder={pendingCount ? "Reply instead (denies pending actions)…" : data?.gatewayId ? "Message, a repo link, or attach a video" : "Message"}
             className="max-h-40 min-h-11 flex-1 resize-none rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-[16px] leading-snug placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
             style={{ fieldSizing: "content" } as React.CSSProperties}
           />
@@ -260,8 +335,8 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
           ) : (
             <button
               type="submit"
-              disabled={!input.trim() || sending}
-              className={cx("flex h-11 w-11 items-center justify-center rounded-full", input.trim() ? "bg-sky-500" : "bg-white/10")}
+              disabled={(!input.trim() && !ready.length) || sending || uploading}
+              className={cx("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", (input.trim() || ready.length) && !uploading ? "bg-sky-500" : "bg-white/10")}
               aria-label="Send"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 19V5M5 12l7-7 7 7" /></svg>

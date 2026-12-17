@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { cx } from "./ui";
 
 interface ChatRow { id: string; title: string; status: string; kind: string }
 interface ProjectRow { id: string; name: string; envState: string }
+interface GatewayRow { id: string; label: string; technicianMode: "off" | "ask" | "auto"; shared: boolean }
 
 const DrawerContext = createContext<{ open: () => void } | null>(null);
 
@@ -46,7 +47,14 @@ export function NewChatButton() {
 function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
   const [chats, setChats] = useState<ChatRow[] | null>(null);
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [servers, setServers] = useState<GatewayRow[]>([]);
+  const [opening, setOpening] = useState<string | null>(null);
+  const router = useRouter();
   useEffect(() => {
+    // Servers whose technician this user can talk to: their own, with the technician on.
+    api<{ gateways: GatewayRow[] }>("/api/gateways")
+      .then((r) => setServers(r.gateways.filter((g) => !g.shared && g.technicianMode !== "off")))
+      .catch(() => setServers([]));
     api<{ threads: ChatRow[] }>("/api/threads?scope=chats").then((r) => setChats(r.threads)).catch(() => setChats([]));
     api<{ projects: ProjectRow[] }>("/api/projects").then((r) => setProjects(r.projects)).catch(() => setProjects([]));
   }, []);
@@ -55,6 +63,18 @@ function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  async function openTechnician(gatewayId: string) {
+    setOpening(gatewayId);
+    try {
+      const t = await api<{ id: string }>("/api/technician", { body: { gatewayId } });
+      router.push(`/chat/${t.id}`);
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setOpening(null);
+    }
+  }
 
   const item = (active: boolean) => cx("flex min-h-10 items-center gap-3 rounded-xl px-3 text-[15px]", active ? "bg-white/10 text-white" : "text-zinc-300 active:bg-white/5");
   return (
@@ -67,6 +87,15 @@ function Drawer({ onClose, path }: { onClose: () => void; path: string }) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             New chat
           </Link>
+          {servers.map((g) => (
+            <button key={g.id} onClick={() => void openTechnician(g.id)} disabled={!!opening} className={cx(item(false), "w-full text-left")}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5z" />
+              </svg>
+              <span className="min-w-0 flex-1 truncate">{servers.length > 1 ? `Technician · ${g.label}` : "Technician"}</span>
+              {opening === g.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />}
+            </button>
+          ))}
         </div>
 
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2">

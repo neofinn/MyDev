@@ -15,6 +15,10 @@ export interface GatewayConfig {
   hostExec: boolean;
   /** Image used for the short-lived helper container that enters the host's namespaces (needs nsenter). */
   hostExecImage: string;
+  /** Host directory of server-wide skills, mounted read-only at /opt/server-skills in new environments ("" = none). */
+  serverSkillsDir: string;
+  /** Host directory where files uploaded for the server technician are written. */
+  uploadsDir: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -41,7 +45,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     maxExecOutputBytes: Number(env.RD_MAX_EXEC_OUTPUT_BYTES ?? 10 * 1024 * 1024),
     hostExec: ["1", "true", "yes"].includes((env.RD_HOST_EXEC ?? "").toLowerCase()),
     hostExecImage: env.RD_HOST_EXEC_IMAGE ?? "relaydock/env-gateway:latest",
+    serverSkillsDir: hostDir(env.RD_SERVER_SKILLS_DIR, "/var/lib/relaydock/skills"),
+    uploadsDir: hostDir(env.RD_UPLOADS_DIR, "/var/lib/relaydock/uploads") || "/var/lib/relaydock/uploads",
   };
+}
+
+/** An absolute host path without odd characters (it ends up in a bind mount), the default when unset, "" when set empty. */
+function hostDir(value: string | undefined, fallback: string): string {
+  if (value === undefined) return fallback;
+  const v = value.trim().replace(/\/+$/, "");
+  if (!v) return "";
+  if (!/^\/[\w./-]+$/.test(v) || v.split("/").includes("..")) throw new Error(`Not an absolute host path: ${value}`);
+  return v;
 }
 
 /** Allowlist match: exact, or prefix match when the pattern ends with `*`. */
