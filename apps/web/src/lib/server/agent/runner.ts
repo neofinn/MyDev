@@ -103,12 +103,12 @@ function systemPrompt(opts: {
       );
     if (opts.project.image?.includes("workspace-mobile"))
       lines.push(
-        "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Read /opt/relaydock/MOBILE.md before starting.",
+        "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Before starting, run `cat /opt/relaydock/MOBILE.md` (it is outside /workspace, so read_file cannot open it).",
         "Android APKs build right here (Capacitor or Expo prebuild + ./gradlew assembleDebug). iOS can only be compiled on macOS: prepare the ios/ project here, then build it with a GitHub Actions macos job or `eas build -p ios`, and tell the user so.",
       );
     if (isStudioImage(opts.project.image))
       lines.push(
-        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...) and 50+ skills are installed. Read /opt/relaydock/STUDIO.md first.",
+        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...) and 50+ skills are installed. First run `cat /opt/relaydock/STUDIO.md` (it is outside /workspace, so read_file cannot open it); skills are read with use_skill, never cloned from GitHub.",
         "Before video, animation or marketing work, call use_skill without a name for the list, then load the matching skill and follow it. Keep telemetry off, never sign in to cloud services or upload the user's media unless they ask, and mark guesses as inference.",
       );
   } else if (!opts.server) {
