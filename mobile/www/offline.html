@@ -1,6 +1,17 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>RelayDock offline</title>
-<style>html,body{margin:0;height:100%;background:#09090b;color:#e4e4e7;font:16px -apple-system,system-ui,sans-serif}main{min-height:100%;display:grid;place-content:center;gap:12px;text-align:center;padding:24px}button{font:inherit;padding:12px 20px;border-radius:12px;border:0;background:#0ea5e9;color:#fff}p{color:#a1a1aa;margin:0}</style></head>
-<body><main><h1 style="margin:0;font-size:22px">Can't reach your server</h1><p>Check your connection, then try again.</p><button onclick="history.length>1?history.back():location.reload()">Try again</button></main></body>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Can't reach your server</title>
+<style>html,body{margin:0;height:100%;background:#09090b;color:#e4e4e7;font:16px -apple-system,system-ui,sans-serif}main{min-height:100%;display:grid;place-content:center;gap:12px;text-align:center;padding:24px}button{font:inherit;padding:12px 20px;border-radius:12px;border:0;background:#0ea5e9;color:#fff;font-weight:600}a{color:#a1a1aa}p{color:#a1a1aa;margin:0}</style></head>
+<body><main>
+<h1 style="margin:0;font-size:22px">Can't reach your server</h1>
+<p id="where">Check your connection, then try again.</p>
+<button id="retry">Try again</button>
+<a href="index.html?switch=1">Use a different server</a>
+</main>
+<script>
+var s = localStorage.getItem("rd.server");
+if (s) document.getElementById("where").textContent = s.replace(/^https:\/\//, "") + " isn't answering. Check your connection, then try again.";
+document.getElementById("retry").onclick = function () { s ? location.replace(s + "/") : location.replace("index.html"); };
+</script>
+</body>
 </html>
