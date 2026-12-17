@@ -111,7 +111,7 @@ function systemPrompt(opts: {
       );
     if (isStudioImage(opts.project.image))
       lines.push(
-        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...) and 50+ skills are installed. First run `cat /opt/relaydock/STUDIO.md` (it is outside /workspace, so read_file cannot open it); skills are read with use_skill, never cloned from GitHub.",
+        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...), last30days (cited research on the last 30 days of a topic) and 50+ skills are installed. First run `cat /opt/relaydock/STUDIO.md` (it is outside /workspace, so read_file cannot open it); skills are read with use_skill, never cloned from GitHub.",
         "Before video, animation or marketing work, call use_skill without a name for the list, then load the matching skill and follow it. Keep telemetry off, never sign in to cloud services or upload the user's media unless they ask, and mark guesses as inference.",
       );
   } else if (!opts.server) {

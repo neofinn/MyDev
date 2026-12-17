@@ -2,7 +2,7 @@
 #   workspace (default): Node, Python, git, build tools, and Anthropic's open-source skills in /opt/skills.
 #   mobile: workspace + Node 24, JDK 21, Android SDK, Capacitor/Expo CLIs, for building Android and iOS apps.
 #   studio: workspace + ffmpeg, Chromium, bun, uv and the video/marketing tools and skills (HyperFrames, reanimate,
-#           marketingskills, Agent Reach) at pinned versions, for making videos and marketing research.
+#           marketingskills, Agent Reach, last30days) at pinned versions, for making videos and marketing research.
 # Build on the VPS: docker build --target workspace -t relaydock/workspace:latest apps/env-gateway/workspace-image
 #                   docker build --target mobile -t relaydock/workspace-mobile:latest apps/env-gateway/workspace-image
 #                   docker build --target studio -t relaydock/workspace-studio:latest apps/env-gateway/workspace-image
@@ -77,6 +77,8 @@ ARG HYPERFRAMES_REF=87e79e667099be96fb714a8f01149f23c29f3a20
 ARG REANIMATE_REF=3f7a55a2986a84ca2173e86ee9127eefe31d046d
 ARG MARKETINGSKILLS_REF=913b9028f33948979784d5fe012f604d42eb9b7c
 ARG AGENT_REACH_VERSION=1.6.2
+ARG LAST30DAYS_REF=736e2ea715d52645f14542f448980166d49d5a05
+ARG YT_DLP_VERSION=2026.12.12
 # Telemetry off: HyperFrames sends usage events unless told not to. Nothing leaves the environment by default.
 ENV HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
     BUN_INSTALL=/opt/bun UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_INSTALL_DIR=/opt/uv-python
@@ -89,11 +91,12 @@ RUN npm install -g --prefix /usr/local --cache /tmp/npm-cache "hyperframes@${HYP
     && mv "$(dirname "$(find /tmp/hf/.cache -type f -name chrome-headless-shell | head -1)")" /opt/hf-chrome \
     && rm -rf /tmp/hf && chmod -R a+rX /opt/hf-chrome
 ENV HYPERFRAMES_BROWSER_PATH=/opt/hf-chrome/chrome-headless-shell
-# bun (reanimate's scripts) and uv + Agent Reach (read-only web, YouTube, GitHub, Reddit... reading).
+# bun (reanimate's scripts), uv, yt-dlp (YouTube for last30days) and Agent Reach (read-only web, YouTube, GitHub, Reddit... reading).
 # Agent Reach comes from its GitHub release: the PyPI package with the same name is a different project.
 RUN curl -fsSL https://bun.sh/install | bash && chmod -R a+rX /opt/bun \
     && curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh \
     && uv tool install --python 3.12 "https://github.com/Panniantong/Agent-Reach/releases/download/v${AGENT_REACH_VERSION}/agent-reach.zip" \
+    && uv tool install --python 3.12 "yt-dlp==${YT_DLP_VERSION}" \
     && chmod -R a+rX /opt/uv-tools /opt/uv-python
 # Skills, pinned to commits: /opt/skills/<name>/SKILL.md, plus an index the agent reads first.
 COPY skills-index.sh /opt/relaydock/skills-index.sh
@@ -102,9 +105,13 @@ RUN set -e; mkdir -p /opt/skills /tmp/src && cd /tmp/src \
     && fetch hf https://github.com/heygen-com/hyperframes "$HYPERFRAMES_REF" \
     && fetch ra https://github.com/NiazMorshed2007/reanimate "$REANIMATE_REF" \
     && fetch mk https://github.com/coreyhaines31/marketingskills "$MARKETINGSKILLS_REF" \
+    && fetch l30 https://github.com/mvanhorn/last30days-skill "$LAST30DAYS_REF" \
     && for d in hf/skills/*/ ra/skills/*/ mk/skills/*/; do if [ -f "$d/SKILL.md" ]; then cp -r "$d" /opt/skills/; fi; done \
     && cp -r "$(dirname "$(find /opt/uv-tools -path '*agent_reach/skill/SKILL.md' | head -1)")" /opt/skills/agent-reach \
     && mv /opt/skills/agent-reach/SKILL_en.md /opt/skills/agent-reach/SKILL.md \
+    && cp -r l30/skills/last30days /opt/skills/ && cp l30/LICENSE /opt/skills/last30days/LICENSE \
+    && rm -rf /opt/skills/last30days/assets \
+    && ln -sf "$(uv python find 3.12)" /usr/local/bin/python3.12 && python3.12 --version \
     && rm -rf /tmp/src /opt/skills/community \
     && cd /opt/skills/reanimate/scripts && bun install --silent && rm -rf /root/.bun/install/cache \
     && bunx playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/* && chmod -R a+rX /opt/pw-browsers \
