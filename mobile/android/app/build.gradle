@@ -48,6 +48,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // The setup screen's SSH client (installs the engine on the user's VPS). BouncyCastle adds Ed25519 keys.
+    implementation "com.github.mwiede:jsch:2.28.9"
+    implementation "org.bouncycastle:bcprov-jdk18on:1.87"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

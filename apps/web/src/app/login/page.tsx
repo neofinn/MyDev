@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { api } from "@/lib/client/api";
 import { Button, ErrorText, Field, Input } from "@/components/ui";
+import { inPhoneApp, phoneAppStartUrl, takeAppHandoff } from "@/lib/client/app-shell";
 
 function Login() {
   const router = useRouter();
@@ -15,30 +16,47 @@ function Login() {
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phoneApp, setPhoneApp] = useState(false);
+  const handoff = useRef<ReturnType<typeof takeAppHandoff>>(null);
 
   useEffect(() => {
+    setPhoneApp(inPhoneApp());
+    handoff.current = takeAppHandoff() ?? handoff.current;
     api<{ user: unknown; needsSetup: boolean; allowSignup: boolean; inviteValid: boolean | null }>(
       `/api/auth/state${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`,
     ).then((s) => {
-      if (s.user) router.replace("/");
       setAllowSignup(s.allowSignup);
       setInviteValid(s.inviteValid);
-      setMode(s.needsSetup || s.inviteValid ? "setup" : "login");
+      const h = handoff.current;
+      handoff.current = null;
+      // From the phone app: the owner account on a server it just set up, or a sign-in. Signed in already: done.
+      const m = s.needsSetup || s.inviteValid || (h?.mode === "setup" && s.allowSignup) ? "setup" : "login";
+      if (s.user && !h) return router.replace("/");
+      setMode(m);
+      if (h) {
+        setEmail(h.email);
+        setPassword(h.password);
+        void signIn(m, h.email, h.password);
+      }
     });
   }, [router, invite]);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function signIn(m: "login" | "setup", email: string, password: string) {
     setBusy(true);
     setErr(null);
     try {
-      await api(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", { body: { email, password, ...(mode === "setup" && inviteValid && invite ? { invite } : {}) } });
+      await api(m === "setup" ? "/api/auth/setup" : "/api/auth/login", { body: { email, password, ...(m === "setup" && inviteValid && invite ? { invite } : {}) } });
       router.replace("/");
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (mode) void signIn(mode, email, password);
   }
 
   if (!mode) return null;
@@ -72,6 +90,9 @@ function Login() {
         </Button>
         {mode === "login" && allowSignup && (
           <Button type="button" variant="ghost" className="w-full" onClick={() => setMode("setup")}>Create an account</Button>
+        )}
+        {phoneApp && (
+          <Button type="button" variant="ghost" className="w-full" onClick={() => window.location.assign(phoneAppStartUrl())}>Use a different server</Button>
         )}
       </form>
     </main>

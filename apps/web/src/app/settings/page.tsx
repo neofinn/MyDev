@@ -7,6 +7,7 @@ import { ApiConnections } from "@/components/ApiConnections";
 import { LLM_SERVICES, type LlmService } from "@/lib/catalog";
 import { AppUpdate } from "@/components/AppUpdate";
 import { People } from "@/components/People";
+import { SwitchServer } from "@/components/SwitchServer";
 import { McpCatalog } from "@/components/McpCatalog";
 
 interface Provider { id: string; kind: string; label: string; baseUrl: string | null; model: string; isDefault: boolean; keyHint: string | null; options: Record<string, unknown> }
@@ -422,6 +423,7 @@ export default function Settings() {
         <Section title="Account">
           {me && <p className="px-1 text-[13px] text-zinc-500">Signed in as {me.email}{me.isOwner ? " (owner)" : ""}</p>}
           <Button variant="subtle" className="w-full" onClick={async () => { await api("/api/auth/logout", { body: {} }); router.replace("/login"); }}>Sign out</Button>
+          <SwitchServer />
         </Section>
       </div>
     </Page>

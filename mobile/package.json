@@ -2,20 +2,24 @@
   "name": "relaydock-mobile",
   "private": true,
   "version": "0.1.0",
-  "description": "RelayDock as native Android and iOS apps (Capacitor shell around your RelayDock server)",
+  "description": "RelayDock as native Android and iOS apps: sign in to a server, or set one up on your own VPS from the phone",
   "scripts": {
-    "sync": "cap sync",
+    "sync": "node scripts/prepare-www.mjs && cap sync",
     "assets": "capacitor-assets generate --iconBackgroundColor '#09090b' --splashBackgroundColor '#09090b'",
-    "android:debug": "cap sync android && cd android && ./gradlew assembleDebug",
-    "android:release": "cap sync android && cd android && ./gradlew bundleRelease",
-    "ios:open": "cap sync ios && cap open ios"
+    "android:debug": "node scripts/prepare-www.mjs && cap sync android && cd android && ./gradlew assembleDebug",
+    "android:release": "node scripts/prepare-www.mjs && cap sync android && cd android && ./gradlew bundleRelease",
+    "ios:open": "node scripts/prepare-www.mjs && cap sync ios && cap open ios",
+    "postinstall": "node scripts/prepare-www.mjs",
+    "prepare-www": "node scripts/prepare-www.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
     "@capacitor/splash-screen": "^9.0.2",
-    "@capacitor/status-bar": "^9.0.2"
+    "@capacitor/status-bar": "^9.0.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",
