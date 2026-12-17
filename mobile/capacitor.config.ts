@@ -1,21 +1,19 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 /**
- * The app is a native shell that opens your RelayDock server, so it is always up to date with the server
- * (no app-store update needed for new features). Build for another server with:
- *   RELAYDOCK_URL=https://your.domain npx cap sync
+ * The app starts on its own screens (www/): Sign up sets up a server on the user's VPS over SSH, Sign in opens one
+ * that's already running. After that it opens the server directly, so it's always as new as the server (no
+ * app-store update needed for new features). The server offered on Sign in: RELAYDOCK_URL (see scripts/prepare-www.mjs).
  */
-const url = process.env.RELAYDOCK_URL ?? "https://mydev.kokalscm.tech";
-
 const config: CapacitorConfig = {
   appId: process.env.RELAYDOCK_APP_ID ?? "tech.kokalscm.relaydock",
-  appName: "RelayDock",
+  appName: process.env.RELAYDOCK_APP_NAME ?? "RelayDock",
   webDir: "www",
+  // Lets the server's pages know they're inside the app (Settings then offers "Switch server").
+  appendUserAgent: "RelayDockApp",
   server: {
-    url,
-    cleartext: false,
-    // Sign-in pages (GitHub, MCP servers such as Notion or Linear) must open inside the app so they return to the
-    // signed-in session.
+    // Servers and sign-in pages (GitHub, MCP servers such as Notion or Linear) open inside the app so they return
+    // to the signed-in session.
     allowNavigation: ["*"],
     errorPath: "offline.html",
   },

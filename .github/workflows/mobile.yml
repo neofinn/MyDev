@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "RelayDock server the app opens"
+        description: "Server offered on the app's Sign in screen"
         default: "https://mydev.kokalscm.tech"
   pull_request:
-    paths: ["mobile/**", ".github/workflows/mobile.yml"]
+    paths: ["mobile/**", "deploy/hostinger/bootstrap.sh", ".github/workflows/mobile.yml"]
   push:
     branches: [main]
-    paths: ["mobile/**", ".github/workflows/mobile.yml"]
+    paths: ["mobile/**", "deploy/hostinger/bootstrap.sh", ".github/workflows/mobile.yml"]
 
 env:
   RELAYDOCK_URL: ${{ inputs.server_url || 'https://mydev.kokalscm.tech' }}
