@@ -455,9 +455,10 @@ export function skillTools(project: ProjectContext): ToolSpec[] {
       description:
         "Load a skill (a tested playbook with scripts) from this environment's /opt/skills. Without a name: the list of skills " +
         "with what each is for. With a name: its SKILL.md, which you then follow. With file: another file of that skill, " +
-        "such as references/<topic>.md that SKILL.md points to. Load the matching skill before video, animation or marketing work.",
+        "such as references/<topic>.md that SKILL.md points to. Load the matching skill before documents (docx/pdf/pptx/xlsx), frontend design, " +
+        "web app testing, MCP servers, Claude API, video, animation or marketing work.",
       schema: z.object({
-        name: z.string().optional().describe("Skill name from the list, e.g. hyperframes, reanimate, reverse-engineer-marketing"),
+        name: z.string().optional().describe("Skill name from the list, e.g. pdf, frontend-design, hyperframes, reverse-engineer-marketing"),
         file: z.string().optional().describe("A file inside the skill, relative to its folder, e.g. references/captions.md"),
       }),
       classify: () => ({ risk: "read" }),

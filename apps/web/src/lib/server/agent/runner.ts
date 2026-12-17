@@ -101,6 +101,9 @@ function systemPrompt(opts: {
         "This project works on its own: file edits and ordinary commands in the environment run without asking (destructive commands and git pushes still wait for approval).",
         "So when the user asks for something, build it end to end: look around, make the changes, install what is needed, run/build/test until it works, then reply with a short summary of what changed and how to see it. Ask only when a requirement is genuinely unclear.",
       );
+    lines.push(
+      "Skills (tested playbooks with scripts) are installed in /opt/skills: Word, PDF, PowerPoint and Excel files (docx, pdf, pptx, xlsx), frontend-design, webapp-testing (Playwright), mcp-builder, claude-api, web-artifacts-builder, algorithmic-art, canvas-design, theme-factory, slack-gif-creator, internal-comms and skill-creator. Before that kind of work, load the matching one with use_skill (no name lists them all) and follow it.",
+    );
     if (opts.project.image?.includes("workspace-mobile"))
       lines.push(
         "This environment builds phone apps: Node 24, JDK 21, the Android SDK, and the Capacitor and Expo (eas) CLIs are installed. Before starting, run `cat /opt/relaydock/MOBILE.md` (it is outside /workspace, so read_file cannot open it).",
@@ -108,7 +111,7 @@ function systemPrompt(opts: {
       );
     if (isStudioImage(opts.project.image))
       lines.push(
-        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...) and 50+ skills are installed. First run `cat /opt/relaydock/STUDIO.md` (it is outside /workspace, so read_file cannot open it); skills are read with use_skill, never cloned from GitHub.",
+        "This is a video & marketing studio: ffmpeg, Chromium, HyperFrames (HTML to MP4), reanimate (clone animations frame by frame), bun, Agent Reach (read-only web, YouTube transcripts, Reddit, GitHub...), last30days (cited research on the last 30 days of a topic) and 50+ skills are installed. First run `cat /opt/relaydock/STUDIO.md` (it is outside /workspace, so read_file cannot open it); skills are read with use_skill, never cloned from GitHub.",
         "Before video, animation or marketing work, call use_skill without a name for the list, then load the matching skill and follow it. Keep telemetry off, never sign in to cloud services or upload the user's media unless they ask, and mark guesses as inference.",
       );
   } else if (!opts.server) {
@@ -153,7 +156,7 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
     if (project?.gatewayId) {
       const gateway = await GatewayClient.forGateway(thread.userId, project.gatewayId);
       const env = { projectId: project.id, envId: project.envId, gateway };
-      const envSpecs = [...environmentTools(env, ghToken), ...(isStudioImage(project.image) ? skillTools(env) : [])];
+      const envSpecs = [...environmentTools(env, ghToken), ...skillTools(env)];
       specs.push(...(project.autoApprove ? autoApproveWrites(envSpecs) : envSpecs));
     }
   }
