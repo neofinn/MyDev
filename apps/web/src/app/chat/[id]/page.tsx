@@ -4,7 +4,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState, type FormEvent 
 import type { RunEvent, ThreadStatus, TimelineItem, ToolCallView } from "@/lib/events";
 import { api } from "@/lib/client/api";
 import { Markdown } from "@/components/Markdown";
-import { ToolCard } from "@/components/ToolCard";
+import { ToolGroup } from "@/components/ToolGroup";
 import { Badge, ErrorText, Header, cx } from "@/components/ui";
 import { NewChatButton } from "@/components/Drawer";
 
@@ -124,6 +124,20 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
     bottom.current?.scrollIntoView({ block: "end" });
   }, [items.length, liveText, status]);
 
+  type Block = TimelineItem | { kind: "tools"; id: string; calls: ToolCallView[] };
+  const blocks = useMemo(() => {
+    const out: Block[] = [];
+    for (const it of items) {
+      if (it.kind === "assistant" && !it.text) continue;
+      const prev = out[out.length - 1];
+      if (it.kind === "tool") {
+        if (prev?.kind === "tools") prev.calls.push(it.call);
+        else out.push({ kind: "tools", id: it.id, calls: [it.call] });
+      } else out.push(it);
+    }
+    return out;
+  }, [items]);
+
   const pendingCount = items.filter((i) => i.kind === "tool" && i.call.status === "pending_approval").length;
 
   async function send(e?: FormEvent) {
@@ -156,8 +170,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
           <span className="flex flex-col leading-tight">
             <span className="truncate">{data?.thread.title ?? "…"}</span>
             <span className="truncate text-[11px] font-normal text-zinc-500">
-              {data?.provider ? `${data.provider.label} · ${data.provider.model}` : ""}
-              {data?.project ? ` · ${data.project.name}` : ""}
+              {data?.project ? data.project.name : (data?.provider?.model ?? "")}
             </span>
           </span>
         }
@@ -181,7 +194,8 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
               {data?.project ? `Ask anything about ${data.project.name}.` : "Ask anything."}
             </p>
           )}
-          {items.map((it) => {
+          {blocks.map((it) => {
+            if (it.kind === "tools") return <ToolGroup key={it.id} calls={it.calls} liveOutput={liveOutput} />;
             if (it.kind === "user")
               return (
                 <div key={it.id} className="flex justify-end">
@@ -195,8 +209,8 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
                   {it.text && <Markdown text={it.text} />}
                 </div>
               );
-            if (it.kind === "tool") return <ToolCard key={it.id} call={it.call} liveOutput={liveOutput[it.call.id]} />;
-            return <p key={it.id} className="text-center text-[12px] text-zinc-500">{it.text}</p>;
+            if (it.kind === "notice") return <p key={it.id} className="text-center text-[12px] text-zinc-500">{it.text}</p>;
+            return null;
           })}
 
           {running && (
