@@ -10,10 +10,53 @@ import { NewChatButton } from "@/components/Drawer";
 
 interface ThreadData {
   thread: { id: string; title: string; status: ThreadStatus; lastError: string | null };
-  provider: { label: string; model: string } | null;
+  provider: { id: string; label: string; model: string } | null;
   project: { id: string; name: string; envState: string } | null;
   gatewayId: string | null;
   timeline: TimelineItem[];
+}
+
+interface ProviderOption { id: string; label: string; model: string; isDefault: boolean }
+
+/**
+ * The chat's model, as a tap-to-change picker. Switching keeps the whole conversation: the next message (or Continue)
+ * goes on with the new model where the chat left off.
+ */
+function ModelPicker({ threadId, current, disabled, onChanged }: { threadId: string; current: ThreadData["provider"]; disabled: boolean; onChanged: (err?: string) => void }) {
+  const [options, setOptions] = useState<ProviderOption[]>([]);
+  // Loaded on open and again on each tap, so a model just added in Settings is there.
+  const load = useCallback(() => {
+    api<{ providers: ProviderOption[] }>("/api/providers").then((r) => setOptions(r.providers)).catch(() => {});
+  }, []);
+  useEffect(load, [load]);
+  const label = current ? current.model : "Model removed: pick one";
+  return (
+    <label className={cx("relative inline-flex max-w-full items-center gap-0.5", current ? "text-zinc-500" : "text-amber-400")}>
+      <span className="truncate">{label}</span>
+      {options.length > 0 && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="shrink-0"><path d="M6 9l6 6 6-6" /></svg>}
+      {options.length > 0 && (
+        <select
+          aria-label="Model for this chat"
+          disabled={disabled}
+          onFocus={load}
+          onPointerDown={load}
+          value={current?.id ?? ""}
+          onChange={async (e) => {
+            try {
+              await api(`/api/threads/${threadId}`, { method: "PATCH", body: { providerConfigId: e.target.value } });
+              onChanged();
+            } catch (err) {
+              onChanged((err as Error).message);
+            }
+          }}
+          className="absolute inset-0 opacity-0"
+        >
+          {!current && <option value="">Pick a model</option>}
+          {options.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.model}</option>)}
+        </select>
+      )}
+    </label>
+  );
 }
 
 function Thinking({ text, live }: { text: string; live?: boolean }) {
@@ -142,13 +185,16 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
-    const text = input.trim();
+    await sendText(input.trim(), true);
+  }
+
+  async function sendText(text: string, fromInput = false) {
     if (!text || sending) return;
     setSending(true);
     setNotices([]);
     try {
       await api(`/api/threads/${id}/messages`, { body: { text } });
-      setInput("");
+      if (fromInput) setInput("");
       setStatus("running");
     } catch (e) {
       setError((e as Error).message);
@@ -169,8 +215,16 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
         title={
           <span className="flex flex-col leading-tight">
             <span className="truncate">{data?.thread.title ?? "…"}</span>
-            <span className="truncate text-[11px] font-normal text-zinc-500">
-              {data?.project ? data.project.name : (data?.provider?.model ?? "")}
+            <span className="flex min-w-0 items-center gap-1 text-[11px] font-normal text-zinc-500">
+              {data?.project && <span className="shrink-0 truncate">{data.project.name} ·</span>}
+              {data && (
+                <ModelPicker
+                  threadId={id}
+                  current={data.provider}
+                  disabled={status === "running"}
+                  onChanged={(err) => (err ? setError(err) : void refresh())}
+                />
+              )}
             </span>
           </span>
         }
@@ -227,7 +281,22 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
           {notices.map((n, i) => (
             <p key={i} className="rounded-lg bg-white/5 px-3 py-2 text-[12px] text-zinc-400">{n}</p>
           ))}
-          {status === "error" && error && <ErrorText>{error}</ErrorText>}
+          {status === "error" && error && (
+            <div className="space-y-2">
+              <ErrorText>{error}</ErrorText>
+              <p className="px-1 text-[12px] text-zinc-500">
+                Nothing is lost. If the model or its key changed, pick another model at the top, then continue.
+              </p>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => void sendText("Continue where you left off.")}
+                className="rounded-full bg-white/10 px-4 py-2 text-[13px] text-zinc-200 active:bg-white/15"
+              >
+                Continue
+              </button>
+            </div>
+          )}
           <div ref={bottom} />
         </div>
       </div>

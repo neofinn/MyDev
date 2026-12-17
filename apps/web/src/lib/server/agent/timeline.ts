@@ -2,7 +2,7 @@ import "server-only";
 import { asc, eq, inArray } from "drizzle-orm";
 import { toolTitle, type TimelineItem, type ToolCallView } from "@/lib/events";
 import { db, schema } from "../db";
-import { displayFor, type ProviderKind } from "./providers";
+import { displayMessage } from "./history";
 
 type ToolCallRow = typeof schema.toolCalls.$inferSelect;
 
@@ -32,7 +32,8 @@ export async function toolCallView(row: ToolCallRow, run?: { output: string; exi
   };
 }
 
-export async function buildTimeline(threadId: string, kind: ProviderKind): Promise<TimelineItem[]> {
+/** The chat as shown in the app. Messages may be in either provider's format (a chat can change model). */
+export async function buildTimeline(threadId: string): Promise<TimelineItem[]> {
   const msgs = await db.select().from(schema.messages).where(eq(schema.messages.threadId, threadId)).orderBy(asc(schema.messages.seq));
   const calls = await db.select().from(schema.toolCalls).where(eq(schema.toolCalls.threadId, threadId));
   const runs = calls.length
@@ -45,10 +46,9 @@ export async function buildTimeline(threadId: string, kind: ProviderKind): Promi
   const callsByMessage = new Map<string, ToolCallRow[]>();
   for (const c of calls) callsByMessage.set(c.messageId, [...(callsByMessage.get(c.messageId) ?? []), c]);
 
-  const display = displayFor(kind);
   const items: TimelineItem[] = [];
   for (const m of msgs) {
-    const d = display(m.native);
+    const d = displayMessage(m.native);
     if (d.role === "tool") continue;
     if (d.role === "user") {
       if (d.text) items.push({ kind: "user", id: m.id, text: d.text });

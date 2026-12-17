@@ -15,6 +15,7 @@ import { autoApproveWrites } from "./auto-approve";
 import { apiTools, environmentTools, githubTools, mcpTools, serverTools, skillTools, type ToolSpec } from "./tools";
 import { listApiConnections } from "../api-connections";
 import { toolCallView } from "./timeline";
+import { historyFor, withoutThinking } from "./history";
 
 const MAX_TURNS_PER_RUN = 60;
 
@@ -48,13 +49,50 @@ async function appendMessage(threadId: string, native: Record<string, unknown>) 
   return row!.id;
 }
 
-async function loadHistory(threadId: string) {
+/** The chat's history in the running provider's format (earlier messages may come from another provider). */
+async function loadHistory(threadId: string, kind: ProviderKind) {
   const rows = await db
     .select({ native: schema.messages.native })
     .from(schema.messages)
     .where(eq(schema.messages.threadId, threadId))
     .orderBy(asc(schema.messages.seq));
-  return rows.map((r) => r.native);
+  return historyFor(rows.map((r) => r.native), kind);
+}
+
+type ProviderRow = typeof schema.providerConfigs.$inferSelect;
+
+/**
+ * Move a chat to another model provider, keeping its whole history. Thinking blocks are signed by the model that
+ * wrote them, so they are set aside (still shown in the chat) rather than sent to a different model.
+ */
+async function moveThread(threadId: string, from: string | null, pc: ProviderRow) {
+  await db.update(schema.threads).set({ providerConfigId: pc.id, providerKind: pc.kind }).where(eq(schema.threads.id, threadId));
+  if (from === pc.id) return;
+  const rows = await db.select({ id: schema.messages.id, native: schema.messages.native }).from(schema.messages).where(eq(schema.messages.threadId, threadId));
+  for (const r of rows) {
+    const next = withoutThinking(r.native);
+    if (next) await db.update(schema.messages).set({ native: next }).where(eq(schema.messages.id, r.id));
+  }
+}
+
+/** The user's model for a chat whose own provider is gone: the default one, else the first. */
+async function fallbackProvider(userId: string) {
+  const rows = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.userId, userId)).orderBy(asc(schema.providerConfigs.createdAt));
+  return rows.find((p) => p.isDefault) ?? rows[0] ?? null;
+}
+
+/** Switch a chat (not while it runs) to another of the user's model providers. */
+export async function switchThreadProvider(userId: string, threadId: string, providerConfigId: string) {
+  const [thread] = await db.select().from(schema.threads).where(and(eq(schema.threads.id, threadId), eq(schema.threads.userId, userId)));
+  if (!thread) throw new ApiError(404, "Chat not found");
+  if (thread.status === "running") throw new ApiError(409, "Wait for this chat to finish (or stop it) before changing the model");
+  const [pc] = await db
+    .select()
+    .from(schema.providerConfigs)
+    .where(and(eq(schema.providerConfigs.id, providerConfigId), eq(schema.providerConfigs.userId, userId)));
+  if (!pc) throw new ApiError(404, "Model provider not found");
+  await moveThread(thread.id, thread.providerConfigId, pc);
+  return pc;
 }
 
 function systemPrompt(opts: {
@@ -129,6 +167,7 @@ function systemPrompt(opts: {
 interface RunContext {
   thread: ThreadRow;
   provider: Provider;
+  kind: ProviderKind;
   tools: Map<string, ToolSpec>;
   system: string;
   signal: AbortSignal;
@@ -136,12 +175,22 @@ interface RunContext {
   close: () => Promise<unknown>;
 }
 
-async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<RunContext> {
+async function buildContext(threadRow: ThreadRow, signal: AbortSignal): Promise<RunContext> {
+  let thread = threadRow;
   const emit = (e: RunEvent) => publish(thread.id, e);
-  if (!thread.providerConfigId) throw new ApiError(400, "This chat's model provider was deleted. Start a new chat.");
-  const [pc] = await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.id, thread.providerConfigId));
-  if (!pc) throw new ApiError(400, "Model provider not found");
-  const provider = makeProvider(pc.kind as ProviderKind, {
+  let [pc] = thread.providerConfigId
+    ? await db.select().from(schema.providerConfigs).where(eq(schema.providerConfigs.id, thread.providerConfigId))
+    : [];
+  if (!pc) {
+    // The chat's model was removed: carry on with the user's default one, history and all.
+    pc = (await fallbackProvider(thread.userId)) ?? undefined;
+    if (!pc) throw new ApiError(400, "This chat's model was removed and no other model is set up. Add one in Settings, then send a message to continue.");
+    await moveThread(thread.id, thread.providerConfigId, pc);
+    thread = { ...thread, providerConfigId: pc.id, providerKind: pc.kind };
+    emit({ type: "notice", text: `This chat's model was removed, so it continues with ${pc.label} · ${pc.model}.` });
+  }
+  const kind = pc.kind as ProviderKind;
+  const provider = makeProvider(kind, {
     apiKey: pc.secretId ? await getSecret(thread.userId, pc.secretId) : "",
     baseUrl: pc.baseUrl,
     model: pc.model,
@@ -181,6 +230,7 @@ async function buildContext(thread: ThreadRow, signal: AbortSignal): Promise<Run
   return {
     thread,
     provider,
+    kind,
     tools: new Map(specs.map((s) => [s.name, s])),
     system: systemPrompt({
       project: project
@@ -290,7 +340,7 @@ async function loop(ctx: RunContext, resumeMessageId: string | null) {
     ctx.emit({ type: "turn_start" });
     const result = await ctx.provider.runTurn({
       system: ctx.system,
-      history: await loadHistory(ctx.thread.id),
+      history: await loadHistory(ctx.thread.id, ctx.kind),
       tools: [...ctx.tools.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
       signal: ctx.signal,
       emit: ctx.emit,
