@@ -87,14 +87,65 @@ function Chat({ onActivity }: { onActivity: () => void }) {
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(false);
+
+  // The chat lives on the server: the team keeps working when you leave the page or the app, and the chat is read
+  // back from the server whenever you come back.
+  const sync = useCallback(async () => {
+    try {
+      const s = (await t("chat/state")) as { messages: Msg[]; working: boolean; unanswered: boolean };
+      setMsgs(s.messages);
+      setBusy(s.working);
+      setUnanswered(s.unanswered);
+      setErr(null);
+      if (wasBusy.current && !s.working) onActivity();
+      wasBusy.current = s.working;
+    } catch (er) {
+      setMsgs((m) => m ?? []);
+      setErr((er as Error).message);
+    }
+  }, [onActivity]);
 
   useEffect(() => {
-    t("history").then((h) => setMsgs(h as Msg[])).catch(() => setMsgs([]));
-  }, []);
+    void sync();
+    const onShow = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [sync]);
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => {
+      void sync();
+    }, 2500);
+    return () => {
+      clearInterval(id);
+    };
+  }, [busy, sync]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [msgs, busy]);
+
+  async function post(q: string) {
+    setBusy(true);
+    wasBusy.current = true;
+    setUnanswered(false);
+    setErr(null);
+    try {
+      await t("chat/send", { method: "POST", body: { text: q } });
+    } catch (er) {
+      setErr((er as Error).message);
+    }
+    await sync();
+  }
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
@@ -102,15 +153,14 @@ function Chat({ onActivity }: { onActivity: () => void }) {
     if (!q || busy) return;
     setText("");
     setMsgs((m) => [...(m ?? []), { role: "user", text: q }]);
-    setBusy(true);
-    try {
-      const { reply } = (await t("chat", { body: { text: q } })) as { reply: string };
-      setMsgs((m) => [...(m ?? []), { role: "assistant", text: reply }]);
-    } catch (err) {
-      setMsgs((m) => [...(m ?? []), { role: "assistant", text: `⚠️ ${(err as Error).message}` }]);
-    } finally {
-      setBusy(false);
-      onActivity();
+    await post(q);
+  }
+
+  function retry() {
+    const last = msgs?.[msgs.length - 1];
+    if (last?.role === "user") {
+      setMsgs((m) => (m ?? []).slice(0, -1));
+      void post(last.text);
     }
   }
 
@@ -120,7 +170,7 @@ function Chat({ onActivity }: { onActivity: () => void }) {
         {msgs && msgs.length === 0 && (
           <Empty title="Your team is ready">
             Tell the Manager what you need. It hands work to bots on the team and hires new ones when nobody fits. Try
-            &ldquo;Hire a bot that finds dental clinics in Austin and adds them to contacts&rdquo; or &ldquo;What&apos;s connected in RelayDock?&rdquo;
+            &ldquo;Have the Scout find 10 dental clinics in Austin and add them to contacts&rdquo; or &ldquo;What&apos;s connected in RelayDock?&rdquo;
           </Empty>
         )}
         <div className="space-y-3">
@@ -134,7 +184,16 @@ function Chat({ onActivity }: { onActivity: () => void }) {
               </div>
             ),
           )}
-          {busy && <p className="text-[14px] text-zinc-500">The team is working on it… this can take a minute or two.</p>}
+          {busy && (
+            <p className="text-[14px] text-zinc-500">The team is working on it… this can take a minute or two. You can leave this page: the answer will be here when you come back.</p>
+          )}
+          {unanswered && !busy && (
+            <p className="text-[14px] text-amber-300">
+              This message didn&apos;t get an answer (the team was interrupted).{" "}
+              <button onClick={retry} className="text-sky-400 underline">Send again</button>
+            </p>
+          )}
+          {err && <p className="text-[14px] text-amber-300">⚠️ {err}</p>}
           <div ref={end} />
         </div>
       </div>
@@ -198,6 +257,7 @@ function Bots() {
 
   return (
     <Scroll>
+      <Scout />
       <form onSubmit={hire} className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
         <p className="text-[14px] font-medium">Hire a bot</p>
         <textarea
@@ -242,6 +302,125 @@ function Bots() {
         </div>
       ))}
     </Scroll>
+  );
+}
+
+interface ClawStatus { connected: boolean; url: string; agent: string; token_hint: string }
+
+/** The Scout (core staff) researches the live web with the owner's OpenClaw agent: connect it here. */
+function Scout() {
+  const [st, setSt] = useState<ClawStatus | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [agent, setAgent] = useState("main");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(() => {
+    t("openclaw")
+      .then((r) => {
+        const s = r as ClawStatus;
+        setSt(s);
+        setUrl(s.url);
+        setAgent(s.agent || "main");
+      })
+      .catch(() => setSt(null));
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy("save");
+    setMsg(null);
+    try {
+      await t("connections", {
+        method: "PUT",
+        body: { openclaw_url: url.trim(), openclaw_agent: agent.trim() || "main", ...(token.trim() ? { openclaw_token: token.trim() } : {}) },
+      });
+      setToken("");
+      setEditing(false);
+      load();
+      await test();
+    } catch (er) {
+      setMsg({ ok: false, text: (er as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function test() {
+    setBusy("test");
+    setMsg(null);
+    try {
+      const r = (await t("openclaw/test", { method: "POST" })) as { ok: boolean; error?: string };
+      setMsg(r.ok ? { ok: true, text: "OpenClaw answered: the Scout can browse." } : { ok: false, text: r.error ?? "OpenClaw didn't answer." });
+    } catch (er) {
+      setMsg({ ok: false, text: (er as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function disconnect() {
+    if (!confirm("Disconnect OpenClaw? The Scout keeps working with web search only.")) return;
+    await t("connections", { method: "PUT", body: { openclaw_url: null, openclaw_token: null } }).catch(() => {});
+    setMsg(null);
+    load();
+  }
+
+  const connected = !!st?.connected;
+  return (
+    <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-medium">Scout</p>
+          <p className="text-[13px] text-zinc-400">Researches the live web for the team: prospects, competitors, prices, news and listings.</p>
+        </div>
+        <Badge tone={connected ? "green" : "zinc"}>{connected ? "OpenClaw on" : "web search only"}</Badge>
+      </div>
+      {connected && !editing && (
+        <>
+          <p className="break-all text-[12px] text-zinc-500">
+            OpenClaw at {st!.url} · agent {st!.agent || "main"} · token {st!.token_hint}
+          </p>
+          <div className="flex gap-3 text-[13px]">
+            <button onClick={() => void test()} disabled={!!busy} className="text-sky-400">{busy === "test" ? "Testing…" : "Test"}</button>
+            <button onClick={() => setEditing(true)} className="text-sky-400">Change</button>
+            <button onClick={() => void disconnect()} className="text-red-400">Disconnect</button>
+          </div>
+        </>
+      )}
+      {!connected && !editing && (
+        <Button variant="subtle" onClick={() => setEditing(true)} className="h-9 px-4 text-[14px]">Connect OpenClaw</Button>
+      )}
+      {editing && (
+        <form onSubmit={save} className="space-y-2">
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://your-openclaw.example.ts.net" required
+            className="h-10 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-[14px] outline-none" />
+          <input value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off"
+            placeholder={connected ? "Gateway token (leave empty to keep it)" : "Gateway token"} required={!connected}
+            className="h-10 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-[14px] outline-none" />
+          <input value={agent} onChange={(e) => setAgent(e.target.value)} placeholder="Agent id (main)"
+            className="h-10 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-[14px] outline-none" />
+          <div className="flex gap-2">
+            <Button disabled={!!busy} className="h-9 px-4 text-[14px]">{busy === "save" ? "Saving…" : busy === "test" ? "Testing…" : "Save and test"}</Button>
+            <Button type="button" variant="subtle" onClick={() => setEditing(false)} className="h-9 px-4 text-[14px]">Cancel</Button>
+          </div>
+          <details className="text-[12.5px] text-zinc-400">
+            <summary className="cursor-pointer text-sky-400">How to set up OpenClaw</summary>
+            <ol className="mt-1.5 list-decimal space-y-1 break-words pl-5 [&_code]:break-all">
+              <li>Install OpenClaw on your computer or a server and run <code>openclaw onboard --install-daemon</code>.</li>
+              <li>Turn on its HTTP endpoint and set a token: <code>openclaw config set gateway.http.endpoints.chatCompletions.enabled true</code> and <code>openclaw config set gateway.auth.token &lt;a long random token&gt;</code>.</li>
+              <li>Give it an https address this server can reach, for example with Tailscale Funnel: <code>tailscale funnel 18789</code>. Private addresses (192.168…, 10…, localhost) are refused.</li>
+              <li>Paste the address and token here. The Scout only reads: no logins, purchases, posts or messages.</li>
+            </ol>
+          </details>
+        </form>
+      )}
+      {msg && <p className={cx("text-[13px]", msg.ok ? "text-emerald-300" : "text-amber-300")}>{msg.text}</p>}
+    </div>
   );
 }
 
